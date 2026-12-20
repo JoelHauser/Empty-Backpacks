@@ -124,6 +124,55 @@ In the bag's own frame (u right, v up, w away from the wearer, measured from the
 - It snaps on attach and on settings changes, so bots don't visibly morph when they spawn.
 - The pack item is re-read from the slot once a second, for pooled models.
 
+## 3b. Added in 0.2.0
+
+### Every pack
+- **Packs without a Backpack bone** (all WTT-CAG packs, vanilla Tactical sling and Sanitar medbag)
+  are skinned to the whole body skeleton, with the bag on Spine2/3. `PackFrame.TryMeasureAny`
+  handles them geometrically:
+  - The bag is torso-skinned geometry more than 4 cm behind the spine line (vanilla back panels
+    sit at 5-7 cm). The field never moves anything in front of the panel, so straps stay.
+  - If the bag's centre is more than 35 degrees off the back direction, it is squeezed toward the
+    body instead.
+- **Meshes with no CPU copy** (all WTT-CAG packs) go through `GpuMeshCopy`:
+  - Every vertex stream and the index buffer are read back from the GPU once, asynchronously.
+  - They are rebuilt byte for byte into a readable mesh with the same layout, sub-meshes, bind
+    poses and bounds.
+  - The copy is checked against the original's bounds and bone weights before use.
+  - Not yet seen working in game.
+- Slivers under 25 mm2 no longer force a bag to ease off (high-poly modded packs are full of them).
+- The harness covers vanilla, sling and WTT-CAG meshes. The Drawbridge bundle does not parse
+  offline (UnityPy), so it is untested.
+
+### Variety (Core/Variety.cs)
+- Each copy carries six single-frame variation shapes besides "empty": SlackLeft, SlackRight,
+  SlackTop, BulgeLow, LumpsA, LumpsB.
+- Per pack, their weights come from the contents. `Fullness` lists each item's centre and cells per grid:
+  - Contents to one side slacken the other side.
+  - Big items (4+ cells) make the bag lumpy and the base fuller.
+  - A stable FNV hash of the pack's item id nudges every weight, so identical loadouts still differ.
+- Variety is strongest half full; a full pack keeps its vanilla silhouette.
+- The weights are cached per pack and recomputed only when the contents change.
+- Safety: the worst mixes (every variation at full, on top of each emptiness) are flip-tested.
+  Variety, not the empty look, is what eases off.
+
+### Fika
+- Fika gives each client every other player's full profile and replays their inventory operations
+  as real game operations (`FikaClient.HandleInventoryPacket` -> `CreateOperationFromDescriptor`,
+  read 2026-12-20 at 32d65f7).
+- So `Grid.SetLayout` fires on every client, and each one measures the pack itself. Variety uses
+  only synced data (item ids, grid positions) and no randomness, so every client sees the same bag.
+- No packets are needed, but every player needs the mod.
+- Not tested: `H:\SPT4.1.X FIKA` does not actually contain Fika.
+
+### BackpackGunSlot (Compat/GunOnPackCompat.cs)
+- Gun on pack picks its tie points from vanilla vertex positions and moves the gun with bones only.
+- A postfix on `Mount.Follow` adds the blend shapes' displacement at those points
+  (`Deformer.DeltaAt`, which matches the mesh to under 0.5 mm on bag vertices, as checked in the
+  harness) and turns the gun with the line between them.
+- It is a soft dependency, resolved by name; a missing name logs one warning and the compat stays off.
+- The verbose heartbeat prints each mount's own status line.
+
 ## 4. Status against the roadmap (0.1.0)
 
 | Item | State |

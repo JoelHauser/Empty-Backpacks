@@ -42,6 +42,12 @@ namespace DynamicBackpacks.Core
         /// </summary>
         public float RigidPartSize = 0.07f;
 
+        /// <summary>
+        /// How much bags differ from each other with their contents (side slack, settling, lumps),
+        /// 0 (every bag the same) to 1.
+        /// </summary>
+        public float Variety = 1f;
+
         /// <summary>Overall strength, 0 (vanilla) to 1.</summary>
         public float Intensity = 1f;
 
@@ -49,6 +55,6 @@ namespace DynamicBackpacks.Core
 
         /// <summary>A short line for logs and the overlay.</summary>
         public string Describe() =>
-            $"{Name}: depth {MinDepth:0.00}, base +{BaseKeep:0.00}, padding {Padding:0.00}, sag {Sag:0.00}, narrow {Narrow:0.00}, folds {FoldDepth * 100f:0.0} cm, intensity {Intensity:0.00}";
+            $"{Name}: depth {MinDepth:0.00}, base +{BaseKeep:0.00}, padding {Padding:0.00}, sag {Sag:0.00}, narrow {Narrow:0.00}, folds {FoldDepth * 100f:0.0} cm, variety {Variety:0.00}, intensity {Intensity:0.00}";
     }
 }

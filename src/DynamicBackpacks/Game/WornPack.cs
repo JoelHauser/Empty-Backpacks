@@ -34,6 +34,8 @@ namespace DynamicBackpacks.Game
         private readonly string[] _boneNames;
         private readonly Dictionary<Mesh, Mesh> _cloneOf = new Dictionary<Mesh, Mesh>();
         private readonly Dictionary<Mesh, int> _shapeOf = new Dictionary<Mesh, int>();
+        private readonly Dictionary<Mesh, int[]> _variationsOf = new Dictionary<Mesh, int[]>();
+        private readonly float[] _shownVariety = new float[Core.Variety.Count];
         private bool _applied;
         private Mesh _shownMesh;
         private float _shownWeight = -1f;
@@ -41,6 +43,9 @@ namespace DynamicBackpacks.Game
         /// <summary>Emptiness on show now (0 full, 1 empty), moving toward <see cref="Target"/>.</summary>
         internal float Current;
         internal float Target;
+        /// <summary>Variation weights on show and wanted (see <see cref="Core.Variety"/>).</summary>
+        internal readonly float[] CurrentVariety = new float[Core.Variety.Count];
+        internal float[] TargetVariety = new float[Core.Variety.Count];
         internal bool Snap = true;
         internal string State { get; private set; } = "waiting";
 
@@ -84,7 +89,7 @@ namespace DynamicBackpacks.Game
             bool changed = false;
             foreach (var source in Variants())
             {
-                var state = meshes.Get(source, _boneNames, out var clone, out int index, out var info);
+                var state = meshes.Get(source, _boneNames, out var clone, out int index, out var variations, out var info);
                 if (state == DeformedMeshes.State.Failed && clone == null)
                 {
                     failed = info;
@@ -102,6 +107,7 @@ namespace DynamicBackpacks.Game
                     meshes.Acquire(clone);
                     _cloneOf[source] = clone;
                     _shapeOf[clone] = index;
+                    _variationsOf[clone] = variations ?? new int[0];
                 }
             }
             if (failed != null)
@@ -163,6 +169,7 @@ namespace DynamicBackpacks.Game
             foreach (var clone in _cloneOf.Values) meshes.Release(clone);
             _cloneOf.Clear();
             _shapeOf.Clear();
+            _variationsOf.Clear();
             _applied = false;
             _shownMesh = null;
             _shownWeight = -1f;
@@ -175,22 +182,36 @@ namespace DynamicBackpacks.Game
             var mesh = _renderer.sharedMesh;
             if (mesh == null || !_shapeOf.TryGetValue(mesh, out int index)) return;
 
-            if (Snap || transition <= 0f) Current = Target;
-            else
-            {
-                // Exponential ease: quick at first, settles gently; about 95% there after 'transition'.
-                float k = 1f - Mathf.Exp(-3f * deltaTime / transition);
-                Current += (Target - Current) * k;
-                if (Mathf.Abs(Target - Current) < 0.002f) Current = Target;
-            }
+            // Exponential ease: quick at first, settles gently; about 95% there after 'transition'.
+            float k = Snap || transition <= 0f ? 1f : 1f - Mathf.Exp(-3f * deltaTime / transition);
+            Current = Ease(Current, Target, k);
+            for (int i = 0; i < CurrentVariety.Length; i++)
+                CurrentVariety[i] = Ease(CurrentVariety[i], i < TargetVariety.Length ? TargetVariety[i] : 0f, k);
             Snap = false;
 
+            // A new mesh (armour or rig changed) starts at weight 0, so set everything again.
+            bool fresh = mesh != _shownMesh;
             float weight = Current * 100f;
-            // A new mesh (armour or rig changed) starts at weight 0, so set it again.
-            if (mesh == _shownMesh && Mathf.Abs(weight - _shownWeight) < 0.05f) return;
-            _renderer.SetBlendShapeWeight(index, weight);
+            if (fresh || Mathf.Abs(weight - _shownWeight) >= 0.05f)
+            {
+                _renderer.SetBlendShapeWeight(index, weight);
+                _shownWeight = weight;
+            }
+            if (_variationsOf.TryGetValue(mesh, out var variations))
+                for (int i = 0; i < variations.Length && i < CurrentVariety.Length; i++)
+                {
+                    float w = CurrentVariety[i] * 100f;
+                    if (!fresh && Mathf.Abs(w - _shownVariety[i]) < 0.05f) continue;
+                    _renderer.SetBlendShapeWeight(variations[i], w);
+                    _shownVariety[i] = w;
+                }
             _shownMesh = mesh;
-            _shownWeight = weight;
+        }
+
+        private static float Ease(float current, float target, float k)
+        {
+            float next = current + (target - current) * k;
+            return Mathf.Abs(target - next) < 0.002f ? target : next;
         }
 
         /// <summary>Bone names from the skin's bone paths ("Root_Joint/.../Base HumanBackpack" -> "Base HumanBackpack").</summary>

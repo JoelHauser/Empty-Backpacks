@@ -23,6 +23,24 @@ namespace DynamicBackpacks.Game
         {
             internal int Occupied, Total;
             internal float Fullness;
+            /// <summary>Where each item sits, for the variety weights.</summary>
+            internal readonly List<Core.Footprint> Items = new List<Core.Footprint>();
+            private float[] _variety;
+            private float _varietyShown = -1f, _varietyStrength = -1f;
+            internal bool ContentsChanged = true;
+
+            /// <summary>Variety weights, recomputed only when the contents or the inputs change (no per-frame garbage).</summary>
+            internal float[] VarietyFor(float shown, string packId, float strength)
+            {
+                if (_variety == null || ContentsChanged || Math.Abs(shown - _varietyShown) > 0.0005f || strength != _varietyStrength)
+                {
+                    _variety = Core.Variety.Weights(shown, Items, packId, strength);
+                    _varietyShown = shown;
+                    _varietyStrength = strength;
+                    ContentsChanged = false;
+                }
+                return _variety;
+            }
             internal float DirtySince = -1f;
             internal int Users;
             /// <summary>Emptiness last on show, so a re-dressed model carries on instead of snapping.</summary>
@@ -165,6 +183,7 @@ namespace DynamicBackpacks.Game
                     float fullness = forced ?? (state != null ? state.Fullness : 1f);
                     float shown = minimum + (1f - minimum) * Mathf.Clamp01(fullness);
                     worn.Target = 1f - shown;
+                    if (state != null) worn.TargetVariety = state.VarietyFor(shown, worn.Pack.Id, _settings.Variety.Value);
                     worn.Show(dt, transition);
                     if (state != null && worn.Applied) state.Shown = worn.Current;
                 }
@@ -259,7 +278,8 @@ namespace DynamicBackpacks.Game
         private void Measure(CompoundItem pack, PackState state)
         {
             state.DirtySince = -1f;
-            if (!Fullness.Measure(pack, out state.Occupied, out state.Total))
+            state.ContentsChanged = true;
+            if (!Fullness.Measure(pack, state.Items, out state.Occupied, out state.Total))
             {
                 state.Fullness = 1f;
                 return;

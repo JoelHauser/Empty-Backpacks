@@ -31,6 +31,12 @@ internal static class Program
             sw.Stop();
             Console.WriteLine($"{shape.Summary}  [{sw.ElapsedMilliseconds} ms]");
             Check(mesh, shape);
+            if (shape.Variations.Length > 0)
+            {
+                float most = 0;
+                foreach (var fr in shape.Variations) foreach (var d in fr.DeltaPositions) most = Math.Max(most, d.Length);
+                Console.WriteLine($"  variety: {shape.Variations.Length} shapes, largest move {most * 100:0.0} cm");
+            }
             Write(Path.Combine(outDir, mesh.Name + ".pdef"), shape);
         }
         Console.WriteLine(_failures == 0 ? "ALL CHECKS PASSED" : $"{_failures} CHECKS FAILED");
@@ -60,6 +66,17 @@ internal static class Program
         for (int i = 0; i < p.Length; i++) err = Math.Max(err, (qc + r.Mul(p[i] - pc) - q[i]).Length);
         if (err > 1e-4f) Fail($"RigidFit error {err}");
         else Console.WriteLine($"self-test RigidFit ok (error {err:0.0e0})");
+
+        // Variety weights: deterministic, all zero when empty, bounded, and contents to one side lean.
+        var right = new List<Footprint> { new Footprint { X = 0.85f, Y = 0.8f, Cells = 4 }, new Footprint { X = 0.9f, Y = 0.3f, Cells = 2 } };
+        var a1 = Variety.Weights(0.5f, right, "5c0e3eb886f7742015526062", 1f);
+        var a2 = Variety.Weights(0.5f, right, "5c0e3eb886f7742015526062", 1f);
+        var b1 = Variety.Weights(0.5f, right, "674d5e1f9a2c3b0011223344", 1f);
+        if (!a1.SequenceEqual(a2)) Fail("variety weights not deterministic");
+        if (a1.SequenceEqual(b1)) Fail("variety weights ignore the pack id");
+        if (Variety.Weights(0f, right, "x", 1f).Any(w => w != 0f)) Fail("variety on an empty pack");
+        if (a1.Any(w => w < 0f || w > 1f)) Fail("variety weight out of 0..1");
+        Console.WriteLine($"self-test Variety ok: [{string.Join(", ", a1.Select(w => w.ToString("0.00")))}] vs other pack [{string.Join(", ", b1.Select(w => w.ToString("0.00")))}]");
     }
 
     private static void Check(MeshInput mesh, EmptyShape shape)
@@ -109,6 +126,24 @@ internal static class Program
         }
         if (outer > outerBefore + 0.002f) Fail("bag grew outward");
         if (behind > 0) Fail($"bag pushed {behind * 1000:0.0} mm behind its back panel (into the wearer)");
+
+        // 5. Deformer.DeltaAt (what the gun-on-pack fix uses) matches the blend shapes at real bag vertices.
+        var weights = new float[shape.Variations.Length];
+        for (int i = 0; i < weights.Length; i++) weights[i] = 0.3f + 0.1f * i;
+        float worstDelta = 0;
+        for (int v = 0; v < n; v += 7)
+        {
+            if (flex[v] < 0.999f || shape.Rigid[v] || empty.DeltaPositions[v].SqrLength < 1e-8f) continue;
+            foreach (float e in new[] { 0.3f, 0.75f, 1f })
+            {
+                var expected = Deformer.EmptyDelta(shape, e, v);
+                for (int i = 0; i < weights.Length; i++) expected += shape.Variations[i].DeltaPositions[v] * weights[i];
+                var got = Deformer.DeltaAt(shape, e, weights, mesh.Positions[v]);
+                worstDelta = Math.Max(worstDelta, (got - expected).Length);
+            }
+        }
+        // Rigid parts and harness blends differ by design; bag vertices must agree to well under a millimetre.
+        if (worstDelta > 0.0005f) Fail($"DeltaAt off the blend shapes by {worstDelta * 1000:0.00} mm");
 
         // 4. Normals stay unit length; texture stretch report (edge length ratio on moved triangles).
         float worstNormal = 0;
@@ -160,5 +195,8 @@ internal static class Program
         }
         var f = shape.Frame;
         foreach (var v in new[] { f.Origin, f.Right, f.Up, f.Back }) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
+        w.Write(shape.Variations.Length);
+        foreach (var fr in shape.Variations)
+            foreach (var d in fr.DeltaPositions) { w.Write(d.X); w.Write(d.Y); w.Write(d.Z); }
     }
 }

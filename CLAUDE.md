@@ -7,12 +7,14 @@ approach and why.
 
 ## State
 
-0.1.0 (2026-12-20): Phase 1 proof of concept.
-- Builds against H:\SPT4.1.X with no warnings. The zip in `dist\` holds the DLL only.
-- Offline harness passes on 36 mesh variants of 9 packs.
-- **Installed in H:\SPT4.1.X FIKA 2026-12-20 (DLL 72094148 = the zip). Never run in game.**
-- Default scope is the Pilgrim only.
-- Pushed to github.com/JoelHauser/Empty-Backpacks `main` (d3860ab). No release yet.
+- **0.1.0** (2026-12-20): first in-game run (FIKA install, Attack 2). Empty vs full clearly
+  different, per Joel's screenshots.
+  - Joel: BackpackGunSlot's gun is not shown on an empty bag. The cause is not yet logged.
+- **0.2.0** (2026-12-20): every pack (geometric bag mode, GPU read-back), variety, BackpackGunSlot
+  gun follows the surface, Fika reasoning (no packets needed).
+  - Harness: all checks pass.
+  - Built. Not installed, not run in game.
+- Read the "Added in 0.2.0" section of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)
 

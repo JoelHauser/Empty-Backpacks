@@ -42,6 +42,7 @@ namespace DynamicBackpacks.Compat
         private readonly Dictionary<Mesh, Matrix4x4[]> _bindposes = new Dictionary<Mesh, Matrix4x4[]>();
         private readonly Dictionary<SkinnedMeshRenderer, int> _bagBone = new Dictionary<SkinnedMeshRenderer, int>();
         private int _corrected;
+        private readonly float[] _variety = new float[Core.Variety.Count];
 
         private GunOnPackCompat(Type mount, Type wornMount, Type feature)
         {
@@ -137,14 +138,18 @@ namespace DynamicBackpacks.Compat
             if (emptiness <= 0.001f) return;
             if (!BagToWorld(skin, mesh, out var toWorld)) return;
 
+            var indices = meshes.VariationIndicesOf(mesh);
+            for (int i = 0; i < _variety.Length; i++)
+                _variety[i] = i < indices.Length ? skin.GetBlendShapeWeight(indices[i]) / 100f : 0f;
+
             var top = _restTop(mount);
-            var dTop = toWorld.MultiplyVector(ToUnity(Deformer.DeltaAt(shape, emptiness, FromUnity(top))));
+            var dTop = toWorld.MultiplyVector(ToUnity(Deformer.DeltaAt(shape, emptiness, _variety, FromUnity(top))));
             var rotation = t.rotation;
             if (_bottom(mount) != null)
             {
                 // Turn with the line between the two tie points, as Follow aims the gun along it.
                 var bottom = _restBottom(mount);
-                var dBottom = toWorld.MultiplyVector(ToUnity(Deformer.DeltaAt(shape, emptiness, FromUnity(bottom))));
+                var dBottom = toWorld.MultiplyVector(ToUnity(Deformer.DeltaAt(shape, emptiness, _variety, FromUnity(bottom))));
                 var along = toWorld.MultiplyVector(top - bottom);
                 var moved = along + dTop - dBottom;
                 if (along.sqrMagnitude > 1e-8f && moved.sqrMagnitude > 1e-8f)

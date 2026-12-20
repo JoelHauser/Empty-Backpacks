@@ -6,7 +6,9 @@ namespace DynamicBackpacks.Core
     /// <summary>One blend shape frame: how far each vertex, normal and tangent moves at that emptiness.</summary>
     public sealed class ShapeFrame
     {
-        /// <summary>Emptiness this frame shows, 0 (full, vanilla) to 1 (empty).</summary>
+        /// <summary>Blend shape name suffix for variation shapes; null for the empty shape's frames.</summary>
+        public string Name;
+        /// <summary>Emptiness this frame shows, 0 (full, vanilla) to 1 (empty). Variation frames: 1.</summary>
         public float Emptiness;
         public V3[] DeltaPositions;
         public V3[] DeltaNormals;
@@ -20,12 +22,22 @@ namespace DynamicBackpacks.Core
         /// <summary>The profile the shape was built with, after any easing off.</summary>
         public DeformProfile Profile;
         public ShapeFrame[] Frames;
+        /// <summary>One single-frame shape per <see cref="Variation"/>, in order; empty when variety is off.</summary>
+        public ShapeFrame[] Variations = new ShapeFrame[0];
         public int Vertices, MovingVertices, RigidParts;
         /// <summary>How much each vertex belongs to the bag (0 harness, 1 bag).</summary>
         public float[] Flex;
+        /// <summary>Per vertex: part of a small rigid part (hardware), moved as a whole.</summary>
+        public bool[] Rigid;
         /// <summary>How the bag was told from the harness ("Backpack bone", "torso", "torso, side bag").</summary>
         public string Mode;
         public string Summary;
+    }
+
+    /// <summary>A displacement field in mesh space: where a point of the bag goes.</summary>
+    internal interface IField
+    {
+        V3 Apply(V3 p);
     }
 
     /// <summary>
@@ -67,14 +79,18 @@ namespace DynamicBackpacks.Core
             var p = profile.Clone();
             string eased = null;
             shape = null;
-            for (int attempt = 0; attempt < 8; attempt++)
+            // First the empty shape alone (variety off while searching), then as much variety as
+            // it takes without folding anything over: a pack never loses its empty look to variety.
+            float variety = p.Variety;
+            p.Variety = 0f;
+            bool found = false;
+            for (int attempt = 0; attempt < 8 && !found; attempt++)
             {
                 if (!BuildOnce(mesh, p, emptinessFrames, out shape, out why)) return false;
-                int flips = Flipped(mesh, shape.Frames[shape.Frames.Length - 1].DeltaPositions);
-                if (flips == 0)
+                if (Flipped(mesh, shape.Frames[shape.Frames.Length - 1].DeltaPositions) == 0)
                 {
-                    if (eased != null) shape.Summary += $"; eased off ({eased}) to keep every triangle facing the right way";
-                    return true;
+                    found = true;
+                    break;
                 }
                 if (p.FoldDepth > 0.002f)
                 {
@@ -87,6 +103,24 @@ namespace DynamicBackpacks.Core
                     p.Intensity *= 0.8f;
                     eased = $"intensity {p.Intensity:0.00}";
                 }
+            }
+            if (found)
+            {
+                var plain = shape;
+                for (p.Variety = variety; p.Variety > 0.1f; p.Variety *= 0.6f)
+                {
+                    if (!BuildOnce(mesh, p, emptinessFrames, out var withVariety, out why)) break;
+                    if (FlippedWithVariety(mesh, withVariety) == 0)
+                    {
+                        shape = withVariety;
+                        if (p.Variety < variety) eased = (eased != null ? eased + ", " : "") + $"variety {p.Variety:0.00}";
+                        break;
+                    }
+                }
+                if (shape == plain && variety > 0f) eased = (eased != null ? eased + ", " : "") + "no variety";
+                if (eased != null) shape.Summary += $"; eased off ({eased}) to keep every triangle facing the right way";
+                why = null;
+                return true;
             }
             if (Environment.GetEnvironmentVariable("DB_FLIPS") == "1" && shape != null)
                 DescribeFlips(mesh, shape);
@@ -114,6 +148,48 @@ namespace DynamicBackpacks.Core
                     $"d {dp[a].Length * 1000:0.0}/{dp[b].Length * 1000:0.0}/{dp[c].Length * 1000:0.0} mm, flex {shape.Flex[a]:0.00}/{shape.Flex[b]:0.00}/{shape.Flex[c]:0.00}, " +
                     $"normal {before.Normalized}");
             }
+        }
+
+        /// <summary>
+        /// The worst plausible mixes: every variation at full weight together, on top of the empty
+        /// shape at full, half and none, and each variation alone at half empty.
+        /// </summary>
+        private static int FlippedWithVariety(MeshInput mesh, EmptyShape shape)
+        {
+            int n = mesh.VertexCount;
+            var sum = new V3[n];
+            foreach (float e in new[] { 0f, 0.5f })
+            {
+                for (int v = 0; v < n; v++) sum[v] = EmptyDelta(shape, e, v);
+                foreach (var variation in shape.Variations)
+                    for (int v = 0; v < n; v++) sum[v] += variation.DeltaPositions[v];
+                int f = Flipped(mesh, sum);
+                if (f > 0) return f;
+            }
+            foreach (var variation in shape.Variations)
+            {
+                for (int v = 0; v < n; v++) sum[v] = EmptyDelta(shape, 0.5f, v) + variation.DeltaPositions[v];
+                int f = Flipped(mesh, sum);
+                if (f > 0) return f;
+            }
+            return 0;
+        }
+
+        /// <summary>The empty shape's displacement of one vertex at an emptiness, as Unity interpolates frames.</summary>
+        public static V3 EmptyDelta(EmptyShape shape, float emptiness, int vertex)
+        {
+            if (emptiness <= 0f) return V3.Zero;
+            float lastE = 0f;
+            V3 lastD = V3.Zero;
+            foreach (var frame in shape.Frames)
+            {
+                var d = frame.DeltaPositions[vertex];
+                if (emptiness <= frame.Emptiness)
+                    return lastD + (d - lastD) * ((emptiness - lastE) / (frame.Emptiness - lastE));
+                lastE = frame.Emptiness;
+                lastD = d;
+            }
+            return lastD;
         }
 
         /// <summary>Non-sliver triangles whose facing turns more than 90 degrees.</summary>
@@ -147,38 +223,18 @@ namespace DynamicBackpacks.Core
             for (int f = 0; f < frames.Length; f++)
             {
                 float e = Clamp01(emptinessFrames[f] * profile.Intensity);
-                var field = new Field(frame, profile, e);
-                var dp = new V3[n];
-                var dn = new V3[n];
-                var dt = new V3[n];
+                frames[f] = BuildFrame(mesh, flex, islands, rigid, rigidCount, new Field(frame, profile, e));
+                frames[f].Emptiness = emptinessFrames[f];
+            }
+            foreach (var d in frames[frames.Length - 1].DeltaPositions)
+                if (d.SqrLength > 1e-10f) moving++;
 
-                // Flexible vertices: follow the field, scaled by how much the bag bone moves them.
-                for (int v = 0; v < n; v++)
-                {
-                    if (flex[v] < MinFlex || rigid[islands[v]]) continue;
-                    var p = mesh.Positions[v];
-                    float k = flex[v];
-                    var q = Blend(field, p, k);
-                    dp[v] = q - p;
-                    var j = Jacobian(field, p, k);
-                    var nOld = mesh.Normals[v];
-                    var nNew = j.MulNormal(nOld).Normalized;
-                    if (nNew.SqrLength > 0.5f) dn[v] = nNew - nOld;
-                    if (mesh.Tangents != null)
-                    {
-                        var tOld = mesh.Tangents[v];
-                        var tNew = j.Mul(tOld).Normalized;
-                        if (tNew.SqrLength > 0.5f) dt[v] = tNew - tOld;
-                    }
-                }
-
-                // Hardware: the best rigid motion that matches where the field would take it.
-                if (rigidCount > 0) MoveRigidParts(mesh, flex, islands, rigid, field, dp, dn, dt);
-
-                if (f == frames.Length - 1)
-                    for (int v = 0; v < n; v++)
-                        if (dp[v].SqrLength > 1e-10f) moving++;
-                frames[f] = new ShapeFrame { Emptiness = emptinessFrames[f], DeltaPositions = dp, DeltaNormals = dn, DeltaTangents = dt };
+            var variations = new ShapeFrame[profile.Variety > 0f ? Variety.Count : 0];
+            for (int i = 0; i < variations.Length; i++)
+            {
+                variations[i] = BuildFrame(mesh, flex, islands, rigid, rigidCount, new VariationField(frame, (Variation)i, profile.Variety));
+                variations[i].Emptiness = 1f;
+                variations[i].Name = ((Variation)i).ToString();
             }
 
             shape = new EmptyShape
@@ -187,7 +243,9 @@ namespace DynamicBackpacks.Core
                 Profile = profile.Clone(),
                 Flex = flex,
                 Mode = mode,
+                Rigid = RigidVertices(islands, rigid),
                 Frames = frames,
+                Variations = variations,
                 Vertices = n,
                 MovingVertices = moving,
                 RigidParts = rigidCount,
@@ -203,6 +261,16 @@ namespace DynamicBackpacks.Core
         /// (linear from 0 to the first frame, then frame to frame). For use by things fixed to the
         /// bag, such as a gun hung on its side.
         /// </summary>
+        public static V3 DeltaAt(EmptyShape shape, float emptiness, float[] variety, V3 meshPoint)
+        {
+            var d = DeltaAt(shape, emptiness, meshPoint);
+            if (variety == null || shape?.Variations == null) return d;
+            for (int i = 0; i < shape.Variations.Length && i < variety.Length; i++)
+                if (variety[i] > 0.001f)
+                    d += (new VariationField(shape.Frame, (Variation)i, shape.Profile.Variety).Apply(meshPoint) - meshPoint) * variety[i];
+            return d;
+        }
+
         public static V3 DeltaAt(EmptyShape shape, float emptiness, V3 meshPoint)
         {
             if (emptiness <= 0f || shape?.Frames == null || shape.Frames.Length == 0) return V3.Zero;
@@ -222,9 +290,37 @@ namespace DynamicBackpacks.Core
             return lastD;
         }
 
-        private static V3 Blend(Field field, V3 p, float k) => p + (field.Apply(p) - p) * k;
+        /// <summary>One blend shape frame from a field: flexible vertices follow it, hardware moves rigidly.</summary>
+        private static ShapeFrame BuildFrame(MeshInput mesh, float[] flex, int[] islands, bool[] rigid, int rigidCount, IField field)
+        {
+            int n = mesh.VertexCount;
+            var dp = new V3[n];
+            var dn = new V3[n];
+            var dt = new V3[n];
+            for (int v = 0; v < n; v++)
+            {
+                if (flex[v] < MinFlex || rigid[islands[v]]) continue;
+                var p = mesh.Positions[v];
+                float k = flex[v];
+                dp[v] = Blend(field, p, k) - p;
+                var j = Jacobian(field, p, k);
+                var nOld = mesh.Normals[v];
+                var nNew = j.MulNormal(nOld).Normalized;
+                if (nNew.SqrLength > 0.5f) dn[v] = nNew - nOld;
+                if (mesh.Tangents != null)
+                {
+                    var tOld = mesh.Tangents[v];
+                    var tNew = j.Mul(tOld).Normalized;
+                    if (tNew.SqrLength > 0.5f) dt[v] = tNew - tOld;
+                }
+            }
+            if (rigidCount > 0) MoveRigidParts(mesh, flex, islands, rigid, field, dp, dn, dt);
+            return new ShapeFrame { DeltaPositions = dp, DeltaNormals = dn, DeltaTangents = dt };
+        }
 
-        private static M3 Jacobian(Field field, V3 p, float k)
+        private static V3 Blend(IField field, V3 p, float k) => p + (field.Apply(p) - p) * k;
+
+        private static M3 Jacobian(IField field, V3 p, float k)
         {
             var dx = new V3(Step, 0, 0);
             var dy = new V3(0, Step, 0);
@@ -234,6 +330,13 @@ namespace DynamicBackpacks.Core
                 (Blend(field, p + dx, k) - Blend(field, p - dx, k)) * inv,
                 (Blend(field, p + dy, k) - Blend(field, p - dy, k)) * inv,
                 (Blend(field, p + dz, k) - Blend(field, p - dz, k)) * inv);
+        }
+
+        private static bool[] RigidVertices(int[] islands, bool[] rigidIsland)
+        {
+            var r = new bool[islands.Length];
+            for (int v = 0; v < r.Length; v++) r[v] = rigidIsland[islands[v]];
+            return r;
         }
 
         private static bool[] RigidIslands(V3[] positions, int[] islands, int count, float maxSize, out int rigidCount)
@@ -266,7 +369,7 @@ namespace DynamicBackpacks.Core
             return rigid;
         }
 
-        private static void MoveRigidParts(MeshInput mesh, float[] flex, int[] islands, bool[] rigid, Field field,
+        private static void MoveRigidParts(MeshInput mesh, float[] flex, int[] islands, bool[] rigid, IField field,
             V3[] dp, V3[] dn, V3[] dt)
         {
             var members = new Dictionary<int, List<int>>();
@@ -305,7 +408,7 @@ namespace DynamicBackpacks.Core
         private static float Clamp01(float x) => x < 0f ? 0f : x > 1f ? 1f : x;
 
         /// <summary>The deformation field at one emptiness, in mesh space.</summary>
-        private sealed class Field
+        private sealed class Field : IField
         {
             private readonly PackFrame _frame;
             private readonly float _pad, _tail, _e, _keepTop, _keepBase, _sag, _narrow, _fold, _spacing;
@@ -338,7 +441,7 @@ namespace DynamicBackpacks.Core
                 return Math.Max(0.02f, (keep - _tail) / (1f - _tail));
             }
 
-            internal V3 Apply(V3 p)
+            public V3 Apply(V3 p)
             {
                 var c = _frame.ToFrame(p);
                 float u = c.X, v = c.Y, w = c.Z;

@@ -26,6 +26,7 @@ namespace DynamicBackpacks.Game
             internal Mesh Source;
             internal Mesh Clone;
             internal int ShapeIndex = -1;
+            internal int[] VariationIndices = new int[0];
             internal int Generation = -1;
             internal Task<Built> Build;
             internal int BuildGeneration;
@@ -70,10 +71,11 @@ namespace DynamicBackpacks.Game
         /// The deformable copy of <paramref name="source"/>. While a newer build is under way the
         /// previous copy is returned as Ready, so a settings change never flashes vanilla.
         /// </summary>
-        internal State Get(Mesh source, string[] boneNames, out Mesh clone, out int shapeIndex, out string info)
+        internal State Get(Mesh source, string[] boneNames, out Mesh clone, out int shapeIndex, out int[] variations, out string info)
         {
             clone = null;
             shapeIndex = -1;
+            variations = null;
             info = null;
             if (source == null) { info = "no mesh"; return State.Failed; }
             if (!_entries.TryGetValue(source, out var entry)) _entries[source] = entry = new Entry { Source = source };
@@ -86,6 +88,7 @@ namespace DynamicBackpacks.Game
             {
                 clone = entry.Clone;
                 shapeIndex = entry.ShapeIndex;
+                variations = entry.VariationIndices;
                 return State.Ready;
             }
             return entry.FailedGeneration == _generation ? State.Failed : State.Building;
@@ -180,11 +183,19 @@ namespace DynamicBackpacks.Game
             int index = clone.blendShapeCount;
             foreach (var frame in built.Shape.Frames)
                 clone.AddBlendShapeFrame(ShapeName, frame.Emptiness * 100f, ToUnity(frame.DeltaPositions), ToUnity(frame.DeltaNormals), ToUnity(frame.DeltaTangents));
+            var variations = new int[built.Shape.Variations.Length];
+            for (int i = 0; i < variations.Length; i++)
+            {
+                var v = built.Shape.Variations[i];
+                variations[i] = clone.blendShapeCount;
+                clone.AddBlendShapeFrame(ShapeName + "." + v.Name, 100f, ToUnity(v.DeltaPositions), ToUnity(v.DeltaNormals), ToUnity(v.DeltaTangents));
+            }
             clone.UploadMeshData(false);
 
             if (entry.Clone != null) Retire(entry.Clone);
             entry.Clone = clone;
             entry.ShapeIndex = index;
+            entry.VariationIndices = variations;
             _shapes[clone] = built.Shape;
             entry.Generation = entry.BuildGeneration;
             entry.Failure = null;
@@ -212,6 +223,17 @@ namespace DynamicBackpacks.Game
             shape = null;
             return clone != null && _shapes.TryGetValue(clone, out shape);
         }
+
+        /// <summary>Blend shape indices of the variation shapes on a copy (empty if it has none).</summary>
+        internal int[] VariationIndicesOf(Mesh clone)
+        {
+            if (clone != null)
+                foreach (var entry in _entries.Values)
+                    if (entry.Clone == clone) return entry.VariationIndices;
+            return NoVariations;
+        }
+
+        private static readonly int[] NoVariations = new int[0];
 
         /// <summary>The index of our blend shape on a copy, or -1.</summary>
         internal int ShapeIndexOf(Mesh clone)

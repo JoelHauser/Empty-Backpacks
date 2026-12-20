@@ -38,6 +38,7 @@ namespace DynamicBackpacks
         internal readonly ConfigEntry<float> Sag;
         internal readonly ConfigEntry<float> Folds;
         internal readonly ConfigEntry<float> MinimumFullness;
+        internal readonly ConfigEntry<float> Variety;
         internal readonly ConfigEntry<float> Transition;
 
         internal readonly ConfigEntry<float> UpdateDelay;
@@ -68,6 +69,7 @@ namespace DynamicBackpacks
             EmptyDepth = config.Bind(look, "Empty depth", 0.45f, D("How deep an empty pack still is, as a share of its full depth (at the top; the base keeps more).", new AcceptableValueRange<float>(0.25f, 0.9f)));
             Sag = config.Bind(look, "Sag", 0.07f, D("How far the top of an empty pack slumps down, as a share of its height.", new AcceptableValueRange<float>(0f, 0.15f)));
             Folds = config.Bind(look, "Folds (cm)", 1f, D("Depth of the creases in an empty pack's fabric.", new AcceptableValueRange<float>(0f, 2f)));
+            Variety = config.Bind(look, "Variety", 1f, D("How differently bags fill depending on what is in them and where it sits: one side slack, settled low, lumpy with big items. 0 makes every bag of a kind fill the same.", new AcceptableValueRange<float>(0f, 1f)));
             MinimumFullness = config.Bind(look, "Minimum fullness", 0f, D("Packs never look emptier than this.", new AcceptableValueRange<float>(0f, 0.9f)));
             Transition = config.Bind(look, "Transition (s)", 0.6f, D("How long a pack takes to change shape after you add or take something.", new AcceptableValueRange<float>(0f, 3f)));
 

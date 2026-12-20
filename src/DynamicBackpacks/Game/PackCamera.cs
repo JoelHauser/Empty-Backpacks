@@ -229,6 +229,7 @@ namespace DynamicBackpacks.Game
         {
             if (cam != _camera || _shown == null) return;
             if (_light != null) _light.enabled = _lightOn;
+            Compat.GunOnPackCompat.ShowForCamera(_shownFor);
             if (_wasOff.Length != _shown.Length)
             {
                 _wasOff = new bool[_shown.Length];
@@ -250,6 +251,7 @@ namespace DynamicBackpacks.Game
         {
             if (cam != _camera) return;
             if (_light != null) _light.enabled = false;
+            Compat.GunOnPackCompat.HideAfterCamera();
             if (_shown == null || _wasOff.Length != _shown.Length) return;
             for (int i = 0; i < _shown.Length; i++)
             {

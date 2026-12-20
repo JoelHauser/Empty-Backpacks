@@ -42,6 +42,12 @@ namespace DynamicBackpacks.Compat
         private readonly Dictionary<Mesh, Matrix4x4[]> _bindposes = new Dictionary<Mesh, Matrix4x4[]>();
         private readonly Dictionary<SkinnedMeshRenderer, int> _bagBone = new Dictionary<SkinnedMeshRenderer, int>();
         private int _corrected;
+        private readonly AccessTools.FieldRef<object, Renderer[]> _renderers;
+        private readonly AccessTools.FieldRef<object, bool[]> _offByModel;
+        private readonly AccessTools.FieldRef<object, bool> _tooFar;
+        private readonly AccessTools.FieldRef<object, EFT.PlayerBody> _body;
+        private readonly MethodInfo _follow;
+        private readonly List<object> _shownForCamera = new List<object>();
         private readonly float[] _variety = new float[Core.Variety.Count];
 
         private GunOnPackCompat(Type mount, Type wornMount, Type feature)
@@ -55,6 +61,11 @@ namespace DynamicBackpacks.Compat
             _placed = AccessTools.FieldRefAccess<object, bool>(Field(mount, "_placed"));
             _hidden = AccessTools.FieldRefAccess<object, bool>(Field(mount, "_hidden"));
             _describe = AccessTools.Method(mount, "Describe");
+            _renderers = AccessTools.FieldRefAccess<object, Renderer[]>(Field(mount, "_renderers"));
+            _offByModel = AccessTools.FieldRefAccess<object, bool[]>(Field(mount, "_offByModel"));
+            _tooFar = AccessTools.FieldRefAccess<object, bool>(Field(mount, "_tooFar"));
+            _body = AccessTools.FieldRefAccess<object, EFT.PlayerBody>(Field(wornMount, "_body"));
+            _follow = AccessTools.Method(mount, "Follow");
             _manager = AccessTools.Field(feature, "Manager");
             _mounts = _manager != null ? AccessTools.Field(_manager.FieldType, "_mounts") : null;
         }
@@ -182,6 +193,57 @@ namespace DynamicBackpacks.Compat
             if (bone >= poses.Length) return false;
             toWorld = bones[bone].localToWorldMatrix * poses[bone];
             return true;
+        }
+
+        /// <summary>
+        /// Debug pack camera, just before it draws: BackpackGunSlot hides your own gun in first
+        /// person (and stops moving it). Show the gun of each mount on <paramref name="body"/> that is
+        /// hidden only for that reason, posed for this frame by BackpackGunSlot's own Follow (with
+        /// the shape correction), so the pack camera sees it on the bag.
+        /// </summary>
+        internal static void ShowForCamera(EFT.PlayerBody body)
+        {
+            var self = _instance;
+            if (self == null || body == null) return;
+            try { self.Show(body); }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError($"Showing the pack gun to the pack camera: {e}");
+                self.Unshow();
+            }
+        }
+
+        /// <summary>Right after the pack camera drew: hidden again, exactly as BackpackGunSlot had it.</summary>
+        internal static void HideAfterCamera() => _instance?.Unshow();
+
+        private void Show(EFT.PlayerBody body)
+        {
+            _shownForCamera.Clear();
+            var manager = _manager?.GetValue(null);
+            if (manager == null || !(_mounts?.GetValue(manager) is IList mounts)) return;
+            foreach (var mount in mounts)
+            {
+                if (mount == null || !_wornMount.IsInstanceOfType(mount) || !ReferenceEquals(_body(mount), body)) continue;
+                if (!_placed(mount) || !_hidden(mount) || _tooFar(mount) || _pivot(mount) == null) continue;
+                _hidden(mount) = false;
+                _shownForCamera.Add(mount);
+                _follow.Invoke(mount, null);
+                var renderers = _renderers(mount);
+                var off = _offByModel(mount);
+                for (int i = 0; i < renderers.Length; i++)
+                    if (renderers[i] != null) renderers[i].forceRenderingOff = i < off.Length && off[i];
+            }
+        }
+
+        private void Unshow()
+        {
+            foreach (var mount in _shownForCamera)
+            {
+                _hidden(mount) = true;
+                foreach (var r in _renderers(mount))
+                    if (r != null) r.forceRenderingOff = true;
+            }
+            _shownForCamera.Clear();
         }
 
         /// <summary>Verbose heartbeat: BackpackGunSlot's own status line for every worn gun.</summary>

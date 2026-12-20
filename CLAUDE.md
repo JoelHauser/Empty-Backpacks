@@ -64,6 +64,12 @@ approach and why.
     - uses the main camera's rendering path
     - optional fill light, enabled only during its own draw
   - Includes 0.3.4.
+  - Installed in H:\SPT4.1.X FIKA 2026-12-20 (1f8b0593 = zip). Not run in game.
+- **0.3.6** (2026-12-20): BackpackGunSlot's gun shows in the pack camera.
+  - BGS hides your own gun in first person (`WornMount.HideGun`) and stops `Follow` while hidden.
+  - Around the pack camera's draw only, `GunOnPackCompat.ShowForCamera` un-hides your mounts (not
+    ones hidden for distance), calls BGS's `Follow` (with the shape correction) and restores each
+    gun renderer's own flag; `HideAfterCamera` puts everything back.
   - Built. Not installed.
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 

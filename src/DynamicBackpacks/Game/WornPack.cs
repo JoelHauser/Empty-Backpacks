@@ -11,8 +11,10 @@ namespace DynamicBackpacks.Game
     internal enum Wearer { You, Bot, Preview }
 
     /// <summary>
-    /// One LOD of one pack on one body (players, bots, bodies and the inventory preview all dress
-    /// packs through <see cref="BackpackSkin"/>).
+    /// One LOD of one pack on one body (players, bots, bodies and the inventory preview). Nearly
+    /// every pack is dressed through <see cref="BackpackSkin"/> (below); two (the Sanitar medbag and
+    /// the belt bag) use a plain <see cref="Diz.Skinning.Skin"/> with one mesh, which is simply
+    /// swapped on the renderer.
     /// <para>
     /// The game shows one of four meshes depending on whether the wearer has armour and a rig
     /// (BackpackSkinData Body / Armor / Vest / ArmorVest), switching through a binding that writes
@@ -24,7 +26,9 @@ namespace DynamicBackpacks.Game
     /// </summary>
     internal sealed class WornPack
     {
-        internal readonly BackpackSkin Skin;
+        internal readonly AbstractSkin Skin;
+        private readonly BackpackSkin _backpack;
+        private readonly Mesh _plainOriginal;
         internal readonly PlayerBody Body;
         internal readonly Wearer Wearer;
         internal CompoundItem Pack;
@@ -57,14 +61,23 @@ namespace DynamicBackpacks.Game
             Plugin.Verbose($"{this}: {state}");
         }
 
-        internal WornPack(BackpackSkin skin, PlayerBody body, Wearer wearer)
+        internal WornPack(AbstractSkin skin, PlayerBody body, Wearer wearer)
         {
             Skin = skin;
             Body = body;
             Wearer = wearer;
             _renderer = skin.SkinnedMeshRenderer;
-            _original = skin.Data;
-            _boneNames = BoneNames(skin.Skin);
+            _backpack = skin as BackpackSkin;
+            if (_backpack != null)
+            {
+                _original = _backpack.Data;
+                _boneNames = BoneNames(_backpack.Skin);
+            }
+            else
+            {
+                _plainOriginal = _renderer != null ? _renderer.sharedMesh : null;
+                _boneNames = BoneNames(skin as Diz.Skinning.Skin);
+            }
         }
 
         internal bool Alive => Skin != null && _renderer != null && Body != null;
@@ -127,7 +140,8 @@ namespace DynamicBackpacks.Game
         private IEnumerable<Mesh> Variants()
         {
             var seen = new HashSet<Mesh>();
-            foreach (var m in new[] { _original.Body, _original.Armor, _original.Vest, _original.ArmorVest })
+            var all = _backpack != null ? new[] { _original.Body, _original.Armor, _original.Vest, _original.ArmorVest } : new[] { _plainOriginal };
+            foreach (var m in all)
                 if (m != null && seen.Add(m)) yield return m;
         }
 
@@ -135,13 +149,14 @@ namespace DynamicBackpacks.Game
 
         private void Apply()
         {
-            Skin.Data = new BackpackSkinData
-            {
-                Body = CloneOf(_original.Body),
-                Armor = CloneOf(_original.Armor),
-                Vest = CloneOf(_original.Vest),
-                ArmorVest = CloneOf(_original.ArmorVest),
-            };
+            if (_backpack != null)
+                _backpack.Data = new BackpackSkinData
+                {
+                    Body = CloneOf(_original.Body),
+                    Armor = CloneOf(_original.Armor),
+                    Vest = CloneOf(_original.Vest),
+                    ArmorVest = CloneOf(_original.ArmorVest),
+                };
             // The binding already chose a vanilla mesh; show its copy now.
             var shown = _renderer.sharedMesh;
             if (shown != null && _cloneOf.TryGetValue(shown, out var copy)) _renderer.sharedMesh = copy;
@@ -159,7 +174,7 @@ namespace DynamicBackpacks.Game
         /// <summary>Puts the vanilla meshes back. Safe to call more than once.</summary>
         internal void Restore(DeformedMeshes meshes)
         {
-            if (Skin != null) Skin.Data = _original;
+            if (_backpack != null) _backpack.Data = _original;
             if (_renderer != null)
             {
                 var shown = _renderer.sharedMesh;
@@ -215,9 +230,9 @@ namespace DynamicBackpacks.Game
         }
 
         /// <summary>Bone names from the skin's bone paths ("Root_Joint/.../Base HumanBackpack" -> "Base HumanBackpack").</summary>
-        internal static string[] BoneNamesOf(Skin skin) => BoneNames(skin);
+        internal static string[] BoneNamesOf(Diz.Skinning.Skin skin) => BoneNames(skin);
 
-        private static string[] BoneNames(Skin skin)
+        private static string[] BoneNames(Diz.Skinning.Skin skin)
         {
             var paths = skin != null ? skin._bonePaths : null;
             if (paths == null) return null;
@@ -231,6 +246,7 @@ namespace DynamicBackpacks.Game
             return names;
         }
 
-        public override string ToString() => $"{Wearer} {Pack?.ShortName.Localized() ?? "?"} ({_original.Body?.name ?? "no mesh"})";
+        public override string ToString() =>
+            $"{Wearer} {Pack?.ShortName.Localized() ?? "?"} ({(_backpack != null ? _original.Body : _plainOriginal)?.name ?? "no mesh"})";
     }
 }

@@ -41,6 +41,19 @@ approach and why.
     arms, which came out grey.
   - It now hides `BodySkins[Hands]` and draws the third-person body.
   - F12 Debug > Pack camera shows: PackAndBody / PackOnly.
+  - Installed in H:\SPT4.1.X FIKA 2026-12-20 (bc8ff1bb = zip). Not run in game.
+- **0.3.3 confirmed in game 2026-12-20 (FIKA):** Joel says all fixes are in.
+  - Log: 28-34 pack rebuilds skipped per 5 s, so no reload churn.
+  - Dropped Attack 2 at emptiness 0.95; F4 Terminator detected "lying face down".
+- **0.3.4** (2026-12-20): Sanitar medbag and belt bag.
+  - These are the only packs dressed with a plain `Skin` (no `BackpackSkin`, no armour/rig variants;
+    every bundle was surveyed), so they were never attached.
+  - The backpack-slot `CreateAndParent` postfix now attaches plain-skin LODs, and a `Skin.Unskin`
+    prefix detaches them.
+  - Dropped packs: any skin, but only items with a `BackpackTemplate`.
+  - A front-worn bag (belt bag) is found with the pelvis bone (+Y is the wearer's front; every
+    back-worn pack has its bag on pelvis -Y) and gets a 13 cm belly surface, so the belt never moves.
+  - Offline harness passes.
   - Built. Not installed.
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 

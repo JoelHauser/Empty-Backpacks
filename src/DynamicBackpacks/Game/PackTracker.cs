@@ -57,7 +57,7 @@ namespace DynamicBackpacks.Game
         private readonly Settings _settings;
         private readonly DeformedMeshes _meshes;
         private readonly DroppedPacks _dropped;
-        private readonly Dictionary<BackpackSkin, WornPack> _worn = new Dictionary<BackpackSkin, WornPack>();
+        private readonly Dictionary<Diz.Skinning.AbstractSkin, WornPack> _worn = new Dictionary<Diz.Skinning.AbstractSkin, WornPack>();
         private readonly Dictionary<CompoundItem, PackState> _packs = new Dictionary<CompoundItem, PackState>();
         private readonly List<WornPack> _scratch = new List<WornPack>();
         private float _nextResolve;
@@ -93,12 +93,12 @@ namespace DynamicBackpacks.Game
 
         // ---- events from the patches -------------------------------------------------------
 
-        internal void Attach(BackpackSkin skin, PlayerBody body)
+        internal void Attach(Diz.Skinning.AbstractSkin skin, PlayerBody body)
         {
-            if (skin == null || body == null) return;
+            if (skin == null || body == null || skin.SkinnedMeshRenderer == null) return;
             Detach(skin);
             // Never take one of our own copies for the vanilla mesh: restoring would then keep it.
-            if (_meshes.IsOurs(skin.Data.Body) || _meshes.IsOurs(skin.SkinnedMeshRenderer.sharedMesh))
+            if ((skin is BackpackSkin b && _meshes.IsOurs(b.Data.Body)) || _meshes.IsOurs(skin.SkinnedMeshRenderer.sharedMesh))
             {
                 Plugin.Log.LogWarning($"{skin.name}: already shows a Dynamic Backpacks mesh, left alone");
                 return;
@@ -122,7 +122,7 @@ namespace DynamicBackpacks.Game
             Plugin.Verbose($"Attached {worn}");
         }
 
-        internal void Detach(BackpackSkin skin)
+        internal void Detach(Diz.Skinning.AbstractSkin skin)
         {
             if (skin == null || !_worn.TryGetValue(skin, out var worn)) return;
             _worn.Remove(skin);

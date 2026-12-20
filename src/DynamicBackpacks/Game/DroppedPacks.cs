@@ -98,10 +98,10 @@ namespace DynamicBackpacks.Game
 
         internal void Track(LootItem loot)
         {
-            if (loot == null || !(loot.Item is CompoundItem pack) || pack.Grids == null || pack.Grids.Length == 0) return;
+            if (loot == null || !(loot.Item is CompoundItem pack) || !(pack.Template is BackpackTemplate) || pack.Grids == null || pack.Grids.Length == 0) return;
             var dress = loot.GetComponentInChildren<DressItem>(true);
             if (dress == null || dress.LootPrefab == null || dress.DressPrefab == null) return;
-            if (dress.DressPrefab.GetComponentInChildren<BackpackSkin>(true) == null) return;   // not a pack (rigs, armour)
+
             Forget(loot);
             var filters = new List<MeshFilter>();
             foreach (var f in dress.LootPrefab.GetComponentsInChildren<MeshFilter>(true))
@@ -141,18 +141,29 @@ namespace DynamicBackpacks.Game
             if (_kinds.TryGetValue(sources[0], out var kind)) return kind;
             kind = new Kind { Sources = sources };
             _kinds[sources[0]] = kind;
-            // The worn model: the LOD with the most vertices, its vanilla "Body" mesh.
-            BackpackSkin best = null;
-            foreach (var skin in dress.DressPrefab.GetComponentsInChildren<BackpackSkin>(true))
+            // The worn model: the LOD with the most vertices; a BackpackSkin's vanilla "Body" mesh, or a
+            // plain skin's own mesh (Sanitar medbag, belt bag).
+            Mesh bestMesh = null;
+            Diz.Skinning.Skin bestSkin = null;
+            foreach (var skin in dress.DressPrefab.GetComponentsInChildren<Diz.Skinning.AbstractSkin>(true))
             {
-                var m = skin.Data.Body;
-                if (m != null && (best == null || m.vertexCount > best.Data.Body.vertexCount)) best = skin;
+                Mesh m;
+                Diz.Skinning.Skin bones;
+                if (skin is BackpackSkin b) { m = b.Data.Body; bones = b.Skin; }
+                // A BackpackSkin's own inner Skin sits on the same object: only lone plain skins count here.
+                else if (skin is Diz.Skinning.Skin plain && skin.GetComponent<BackpackSkin>() == null)
+                {
+                    m = plain.SkinnedMeshRenderer != null ? plain.SkinnedMeshRenderer.sharedMesh : null;
+                    bones = plain;
+                }
+                else continue;
+                if (m != null && (bestMesh == null || m.vertexCount > bestMesh.vertexCount)) { bestMesh = m; bestSkin = bones; }
             }
-            if (best == null) kind.Failure = "no worn model in the prefab";
+            if (bestMesh == null) kind.Failure = "no worn model in the prefab";
             else
             {
-                kind.WornSource = best.Data.Body;
-                kind.BoneNames = WornPack.BoneNamesOf(best.Skin);
+                kind.WornSource = bestMesh;
+                kind.BoneNames = WornPack.BoneNamesOf(bestSkin);
             }
             return kind;
         }

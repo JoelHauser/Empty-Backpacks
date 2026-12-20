@@ -32,6 +32,15 @@ namespace DynamicBackpacks.Game
             if (__instance.EquipmentSlot != EquipmentSlot.Backpack) return;
             ReloadGuard.Shown.Remove(__instance);
             if (__instance._item != null) ReloadGuard.Shown.Add(__instance, __instance._item);
+
+            // Packs dressed with plain skins (Sanitar medbag, belt bag) never call BackpackSkin.Init:
+            // attach their LODs here, right after the game dressed them and before they are drawn.
+            var dresses = __instance.Dresses;
+            if (dresses == null || Plugin.Tracker == null) return;
+            foreach (var dress in dresses)
+                if (dress is EFT.Visual.SkinDress skinDress && skinDress._lods != null)
+                    foreach (var lod in skinDress._lods)
+                        if (lod is Diz.Skinning.Skin plain) Plugin.Tracker.Attach(plain, __instance._playerBody);
         }
     }
 

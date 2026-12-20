@@ -25,6 +25,15 @@ namespace DynamicBackpacks.Game
             Plugin.Tracker?.Attach(__instance, playerBody);
     }
 
+    // Plain Skin.Unskin: the Sanitar medbag and the belt bag are dressed with plain skins (attached
+    // in ReloadPatches' CreateAndParent postfix). Called for every plain skin; untracked ones are one lookup.
+    [HarmonyPatch(typeof(Skin), nameof(Skin.Unskin))]
+    internal static class PlainSkinUnskinPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(Skin __instance) => Plugin.Tracker?.Detach(__instance);
+    }
+
     [HarmonyPatch(typeof(BackpackSkin), nameof(BackpackSkin.Unskin))]
     internal static class BackpackSkinUnskinPatch
     {

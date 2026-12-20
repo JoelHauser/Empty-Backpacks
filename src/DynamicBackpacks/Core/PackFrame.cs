@@ -65,6 +65,28 @@ namespace DynamicBackpacks.Core
         /// <summary>Where the wearer's side is, from the spine line, for bags hung at the side.</summary>
         public const float SideSurface = 0.12f;
 
+        /// <summary>Where the wearer's front (belly) is, from the spine line, for bags worn in front (belt bag).</summary>
+        public const float FrontSurface = 0.13f;
+
+        /// <summary>
+        /// The wearer's forward direction in mesh space: the pelvis bone's +Y. Measured on every
+        /// back-worn pack (vanilla and WTT-CAG): the bag direction lies along pelvis -Y (dot -0.98..-1.00).
+        /// </summary>
+        private static bool Forward(MeshInput mesh, V3 up, out V3 forward)
+        {
+            forward = V3.Zero;
+            int pelvis = mesh.FindBone("HumanPelvis");
+            if (pelvis < 0 || mesh.Bindposes == null || mesh.Bindposes.Length < (pelvis + 1) * 16) return false;
+            // The bone's Y axis in mesh space is the second column of the inverse bind pose; with a
+            // rigid bind pose that is the second row of the bind pose's rotation.
+            int o = pelvis * 16;
+            var y = new V3(mesh.Bindposes[o + 4], mesh.Bindposes[o + 5], mesh.Bindposes[o + 6]);
+            y = (y - up * V3.Dot(y, up)).Normalized;
+            if (y.SqrLength < 0.5f) return false;
+            forward = y;
+            return true;
+        }
+
         /// <summary>
         /// Measures any worn pack and says which of its vertices are bag (<paramref name="flex"/>,
         /// 0 to 1).
@@ -119,11 +141,12 @@ namespace DynamicBackpacks.Core
             var toBag = (off - rough.Up * V3.Dot(off, rough.Up)).Normalized;
             bool side = V3.Dot(toBag, rough.Back) < (float)Math.Cos(35.0 * Math.PI / 180.0);
             var back = side ? toBag : rough.Back;
-            float surface = side ? SideSurface : BackSurface;
+            bool front = !side && Forward(mesh, rough.Up, out var forward) && V3.Dot(back, forward) > 0.5f;
+            float surface = side ? SideSurface : front ? FrontSurface : BackSurface;
             var axes = new PackFrame { Origin = rough.Origin, Up = rough.Up, Back = back, Right = V3.Cross(rough.Up, back).Normalized };
             for (int v = 0; v < torso.Length; v++)
                 mask[v] = torso[v] >= BagWeight && axes.ToFrame(mesh.Positions[v]).Z > surface ? 1f : 0f;
-            mode = side ? "torso, side bag" : "torso";
+            mode = side ? "torso, side bag" : front ? "torso, front bag" : "torso";
             flex = torso;
             for (int v = 0; v < flex.Length; v++) if (flex[v] > 1f) flex[v] = 1f;
             return TryMeasure(mesh, mask, back, out frame, out why);

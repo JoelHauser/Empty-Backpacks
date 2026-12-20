@@ -77,7 +77,11 @@ approach and why.
     are now `Fixed<T>` at their old defaults (Settings.cs).
   - The settings-change mesh rebuild is gone with them.
   - 0.3.6 (gun in the pack camera) stays in, though Joel said never mind it.
-  - Built. Not installed.
+  - Installed in H:\SPT4.1.X FIKA 2026-12-20 (cc081d13 = zip).
+- **1.0.0 released on GitHub 2026-12-20** (v1.0.0, Latest; the zip holds the DLL only). Same code as
+  0.3.7; the installs still hold the 0.3.7 DLL, which logs 0.3.7.
+- MOD-PAGE.md: the Forge text, with Joel's three GIFs (images/) side by side.
+  - The compatibility lines (WTT-CAG, BackpackGunSlot, Fika) are not yet confirmed in game.
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)

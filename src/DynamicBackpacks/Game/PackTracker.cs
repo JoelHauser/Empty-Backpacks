@@ -62,7 +62,6 @@ namespace DynamicBackpacks.Game
         private readonly Dictionary<CompoundItem, PackState> _packs = new Dictionary<CompoundItem, PackState>();
         private readonly List<WornPack> _scratch = new List<WornPack>();
         private float _nextResolve;
-        private float _rebuildAt = -1f;
         private float _nextHeartbeat;
         private int _ticks;
 
@@ -71,7 +70,6 @@ namespace DynamicBackpacks.Game
             _settings = settings;
             _meshes = new DeformedMeshes(settings.Profile());
             _dropped = new DroppedPacks(settings.Profile(), BindItem, UnbindItem);
-            _settings.ShapeChanged += OnShapeChanged;
         }
 
         internal IEnumerable<WornPack> Worn => _worn.Values;
@@ -148,13 +146,6 @@ namespace DynamicBackpacks.Game
             _ticks++;
             _meshes.Tick();
             Demo.Tick(now, _settings.DemoCycle.Value, _settings.MinimumFullness.Value, _settings.Variety.Value);
-
-            if (_rebuildAt >= 0f && now >= _rebuildAt)
-            {
-                _rebuildAt = -1f;
-                _meshes.SetProfile(_settings.Profile());
-                _dropped.SetProfile(_settings.Profile());
-            }
 
             // Models get reused for another pack item (bot pools): re-read the slot now and then.
             bool resolve = now >= _nextResolve;
@@ -267,7 +258,6 @@ namespace DynamicBackpacks.Game
 
         public void Dispose()
         {
-            _settings.ShapeChanged -= OnShapeChanged;
             RestoreAll();
             _dropped.Dispose();
             _worn.Clear();
@@ -306,8 +296,6 @@ namespace DynamicBackpacks.Game
         {
             if (pack != null && _packs.TryGetValue(pack, out var old) && --old.Users <= 0) old.UnusedSince = Time.unscaledTime;
         }
-
-        private void OnShapeChanged() => _rebuildAt = Time.unscaledTime + 0.5f;
 
         /// <summary>Null when the pack should change shape, else why not.</summary>
         private string WhyOff(WornPack worn)

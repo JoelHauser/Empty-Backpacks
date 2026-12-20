@@ -71,6 +71,13 @@ approach and why.
     ones hidden for distance), calls BGS's `Follow` (with the shape correction) and restores each
     gun renderer's own flag; `HideAfterCamera` puts everything back.
   - Built. Not installed.
+- **0.3.7** (2026-12-20): F12 trimmed at Joel's request.
+  - Only General > Enabled and Inventory preview, plus the Debug section, remain.
+  - Your/Bot backpacks, Dropped and world packs, No pack blink, Packs, all of Look and Update delay
+    are now `Fixed<T>` at their old defaults (Settings.cs).
+  - The settings-change mesh rebuild is gone with them.
+  - 0.3.6 (gun in the pack camera) stays in, though Joel said never mind it.
+  - Built. Not installed.
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)

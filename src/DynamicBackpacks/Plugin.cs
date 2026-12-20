@@ -20,7 +20,7 @@ namespace DynamicBackpacks
     {
         public const string PluginGuid = "com.mybutthasarash.dynamicbackpacks";
         public const string PluginName = "Dynamic Backpacks";
-        public const string PluginVersion = "0.3.6";
+        public const string PluginVersion = "0.3.7";
 
         internal static ManualLogSource Log;
         internal static PackTracker Tracker;

@@ -1,0 +1,44 @@
+bundle,mesh,verts,bagShare,depthMin,depthMax,zMin,zMax,width,readable,bones
+6sh118,BP_6SH118_Body_lod0,8268,0.78,0.955,1.965,-0.465,-0.056,0.675,True,Pelvis Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+baselard,BP_Baselard_Body_lod0,1740,0.61,0.086,0.344,1.05,1.56,0.309,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+baselardwild,BP_Load_Baselard_Body_lod0,4051,0.76,0.078,0.384,0.863,1.541,0.382,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+betav2,BP_ANATactical_Beta_Body_lod0,3072,0.55,0.042,0.424,1.019,1.595,0.355,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+blackjack,BP_Blackjack50_Body_lod0,4282,0.71,0.059,0.488,1.026,1.776,0.425,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+backpack_boss_birdeye,BP_Mystery_Ranch_Body_lod0,10991,0.72,0.043,0.435,0.877,1.981,0.407,True,Pelvis Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+daypack,BP_daypack_Body_lod0,4532,0.43,0.055,0.306,1.036,1.59,0.364,True,Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+dragon_egg_mk_ii,BP_Dragon_Egg_MK_II_Body_lod0,11356,0.76,0.058,0.49,0.803,1.532,0.454,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+f4terminator,BP_f4terminator_body_lod0,7942,0.73,0.042,0.514,0.995,1.787,0.671,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+f5switchblade,BP_f5switchblade_Body_lod0,5272,0.69,0.085,0.421,1.076,1.638,0.345,True,Spine2 Spine3 Backpack RCollarbone LCollarbone
+g2_gunslinger,BP_G2_Gunslinger_Body_lod0,6630,0.65,0.045,0.479,0.867,1.65,0.369,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+gorka,BP_Gorka_Body_LOD0,1601,0.77,0.017,0.376,1.075,1.536,0.503,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LUpperarm
+gr99t20_multicam,BP_Gr99T20_Body_LOD0,6939,0.6,0.043,0.443,1.006,1.598,0.441,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+gr99t20_olive,BP_Gr99T20_Body_LOD0,6939,0.6,0.043,0.443,1.006,1.598,0.441,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+gr99t30_black,BP_Gr99_T30_Body_LOD0,7741,0.61,0.054,0.418,1.022,1.602,0.391,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+gr99t30_multicam,BP_Gr99_T30_Body_LOD0,7741,0.61,0.054,0.418,1.022,1.602,0.391,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+lbt1476a,BP_LBT1476A_Body_LOD0,7716,0.6,0.051,0.431,1.037,1.629,0.555,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+lbt1476a_slick_winter,BP_LBT1476A_Body_LOD0,7716,0.6,0.051,0.431,1.037,1.629,0.555,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+mech,BP_Oakley_Mechanism_Body_lod0,4033,0.74,0.078,0.372,1.062,1.595,0.382,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm Pelvis
+bp_medpack,BP_MedPack_Body_lod0,5528,0.56,0.056,0.28,1.046,1.588,0.344,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm Pelvis
+molle,BP_Max_Fuchs_Body_lod0,4067,0.84,0.088,0.325,1.108,1.441,0.298,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack
+mystery_ranch_satl,BP_Mystery_Ranch_SATL_Body_lod0,9930,0.76,0.072,0.558,0.868,1.664,0.548,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+mystery_ranch_terraframe,BP_MysteryRanch_Terraframe_Base_LOD0,11220,0.86,0.042,0.491,0.939,1.709,0.705,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+mystery_ranch_terraframe_xmass,BP_MysteryRanch_Terraframe_Xmass_Base_LOD0,13070,0.88,0.042,0.527,0.893,1.709,0.705,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+paratus_3_day,BP_Paratus_3_Day_Body_lod0,2920,0.66,0.053,0.453,1.054,1.647,0.59,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+pilgrim,BP_Piligrimm_Body_lod0,5318,0.7,0.055,0.452,0.949,1.744,0.45,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+pilgrim_christmas,BP_Piligrimm_Body_lod0,5318,0.7,0.055,0.452,0.949,1.744,0.45,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+pillbox,BP_Backpack_Pillbox_Body_lod0,8323,0.76,0.078,0.382,1.01,1.592,0.373,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+redfox,BP_redfox_Body_lod0,4787,0.66,0.071,0.354,1.008,1.583,0.365,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+backpack_sanitar_medbag,BP_med_bag_LOD0,1319,0.0,-0.149,0.347,1.0,1.577,0.517,True,Spine2 Spine3 LCollarbone LUpperarm Backpack RCollarbone RUpperarm
+sportbag,BP_forward_Body_lod0,3912,0.9,0.102,0.41,0.949,1.489,0.508,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+sso,BP_SSO_Body_lod0,4625,0.77,0.047,0.524,0.983,1.663,0.557,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+tactical,BP_Tactical_backpack_Body_lod0,3086,0.0,-0.136,0.299,0.844,1.581,0.363,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+item_equipment_tactical_rush100,BP_Tactical_RUSH100_Body_LOD0,15285,0.79,0.038,0.551,0.871,1.81,0.634,True,Spine2 Spine3 Backpack RCollarbone LCollarbone
+takedown_sling,BP_Takedown_sling_Body_lod0,5194,0.79,0.065,0.349,0.885,1.605,0.541,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+takedown_sling_multicam,BP_Takedown_sling_Body_lod0,5194,0.79,0.065,0.349,0.885,1.605,0.541,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+tehinkom_patrol,BP_Tehinkom_PATROL_Body_lod0,11435,0.79,0.045,0.459,0.912,1.612,0.488,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+trizip,BP_CamelBak_Tri_Zip_Body_lod0,1273,0.61,0.075,0.369,1.056,1.615,0.318,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+trizip_multicam,BP_CamelBack_Tri_Zip_Body_LOD0,4805,0.55,0.045,0.432,1.038,1.639,0.415,True,Spine1 Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm
+trooper_35,BP_Trooper_35_Body_lod0,7480,0.71,0.019,0.413,1.013,1.712,0.37,True,Spine2 Spine3 Backpack RCollarbone LCollarbone
+vertx_ready_pack,BP_Vertx_Ready_Pack_body_LOD0,4843,0.65,0.088,0.386,-0.446,0.048,0.336,True,Spine2 Spine3 Backpack RCollarbone LCollarbone
+vkbo,BP_Baul_VKBO_Body_lod0,3442,0.81,0.041,0.401,0.931,1.566,0.409,True,Spine1 Spine2 Spine3 RCollarbone RUpperarm LCollarbone LUpperarm Neck Backpack Pelvis
+wartech,BP_WarTech_Body_lod0,4324,0.6,0.068,0.35,1.059,1.623,0.34,True,Spine2 Spine3 Backpack RCollarbone RUpperarm LCollarbone LUpperarm

@@ -34,9 +34,14 @@ approach and why.
     model of that same item. It is patched there because `LoadItem` is one line Mono may inline.
     F12 General > No pack blink (default on).
   - The heartbeat counts skipped rebuilds.
-  - Grey arm: Joel sees it in "third person", not first. Which view, and whether it happens with
-    the mod off, is not yet known.
   - Built. Not installed (game was running).
+- **0.3.3** (2026-12-20): grey arm in the pack camera picture (Joel: also with shaping off).
+  - In first person, PlayerBody.UpdatePlayerRenders turns on the first-person `Hands` model and sets
+    the third-person body to shadows only. The camera drew everything, including the first-person
+    arms, which came out grey.
+  - It now hides `BodySkins[Hands]` and draws the third-person body.
+  - F12 Debug > Pack camera shows: PackAndBody / PackOnly.
+  - Built. Not installed.
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)

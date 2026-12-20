@@ -1,6 +1,7 @@
 using System;
 using EFT;
 using EFT.CameraControl;
+using EFT.InventoryLogic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -9,6 +10,9 @@ namespace DynamicBackpacks.Game
 {
     /// <summary>Where the debug camera looks at your pack from.</summary>
     public enum PackView { BehindLeft, BehindRight, Side, Behind }
+
+    /// <summary>What the pack camera draws.</summary>
+    public enum PackCameraShows { PackAndBody, PackOnly }
 
     /// <summary>
     /// Debug: a picture-in-picture view of your own pack, so it can be watched while filling it from
@@ -31,13 +35,18 @@ namespace DynamicBackpacks.Game
         private PlayerBody _shownFor;
         private float _refreshShown;
         private readonly System.Collections.Generic.HashSet<Texture2D> _pinned = new System.Collections.Generic.HashSet<Texture2D>();
+        /// <summary>Per renderer in <see cref="_shown"/>: drawn by this camera, or hidden from it.</summary>
+        private bool[] _draw = new bool[0];
+        private PackCameraShows _shows;
 
         internal bool Showing => _camera != null && _camera.enabled && _target != null;
         internal Texture Texture => _texture;
 
         /// <summary>Every LateUpdate: follow your pack, or switch off.</summary>
-        internal void Update(bool on, PackView view, WornPack yours)
+        internal void Update(bool on, PackView view, PackCameraShows shows, WornPack yours)
         {
+            if (shows != _shows) _refreshShown = 0f;
+            _shows = shows;
             var renderer = yours?.Skin != null ? yours.Skin.SkinnedMeshRenderer : null;
             if (!on || renderer == null)
             {
@@ -54,7 +63,8 @@ namespace DynamicBackpacks.Game
             {
                 _shownFor = yours.Body;
                 _refreshShown = Time.unscaledTime + 1f;
-                _shown = yours.Body != null ? yours.Body.GetComponentsInChildren<Renderer>(false) : new[] { (Renderer)renderer };
+                _shown = yours.Body != null ? yours.Body.GetComponentsInChildren<Renderer>(true) : new[] { (Renderer)renderer };
+                _draw = Drawn(yours, _shown, shows);
                 Pin(_shown);
             }
 
@@ -132,8 +142,34 @@ namespace DynamicBackpacks.Game
             Camera.onPostRender += AfterDraw;
         }
 
-        // The game may hide your own body's renderers in first person (or draw them as shadows only):
-        // show them to this camera, then put every flag back exactly as it was.
+        /// <summary>
+        /// What this camera draws. In first person the game splits your body (PlayerBody.
+        /// UpdatePlayerRenders): the first-person "Hands" model is on, and the third-person body is
+        /// shadows only. Drawing the first-person arms from outside showed them grey, so they are
+        /// always hidden here and the third-person body is drawn as third person would. "Pack only"
+        /// hides everything but the pack's own renderers.
+        /// </summary>
+        private static bool[] Drawn(WornPack yours, Renderer[] all, PackCameraShows shows)
+        {
+            var hands = new System.Collections.Generic.HashSet<Renderer>();
+            if (yours.Body != null && yours.Body.BodySkins.TryGetValue(EBodyModelPart.Hands, out var handSkin) && handSkin != null)
+                foreach (var r in handSkin.GetRenderers()) if (r != null) hands.Add(r);
+            var pack = new System.Collections.Generic.HashSet<Renderer>();
+            if (yours.Body != null && yours.Body.SlotViews.TryGetByKey(EquipmentSlot.Backpack, out var view) && view?.Dresses != null)
+                foreach (var dress in view.Dresses)
+                    if (dress != null) foreach (var r in dress.GetRenderers()) if (r != null) pack.Add(r);
+            var draw = new bool[all.Length];
+            for (int i = 0; i < all.Length; i++)
+            {
+                var r = all[i];
+                if (r == null || hands.Contains(r)) continue;
+                draw[i] = shows == PackCameraShows.PackAndBody ? r.gameObject.activeInHierarchy : pack.Contains(r);
+            }
+            return draw;
+        }
+
+        // Show this camera what it should draw and hide the rest, then put every flag back exactly
+        // as it was, so the game's own view never changes.
         private void BeforeDraw(Camera cam)
         {
             if (cam != _camera || _shown == null) return;
@@ -148,8 +184,9 @@ namespace DynamicBackpacks.Game
                 if (r == null) continue;
                 _wasOff[i] = r.forceRenderingOff;
                 _wasMode[i] = r.shadowCastingMode;
-                r.forceRenderingOff = false;
-                if (r.shadowCastingMode == ShadowCastingMode.ShadowsOnly) r.shadowCastingMode = ShadowCastingMode.On;
+                bool draw = i < _draw.Length && _draw[i];
+                r.forceRenderingOff = !draw;
+                if (draw && r.shadowCastingMode == ShadowCastingMode.ShadowsOnly) r.shadowCastingMode = ShadowCastingMode.On;
             }
         }
 

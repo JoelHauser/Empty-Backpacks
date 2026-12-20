@@ -20,7 +20,7 @@ namespace DynamicBackpacks
     {
         public const string PluginGuid = "com.mybutthasarash.dynamicbackpacks";
         public const string PluginName = "Dynamic Backpacks";
-        public const string PluginVersion = "0.3.2";
+        public const string PluginVersion = "0.3.3";
 
         internal static ManualLogSource Log;
         internal static PackTracker Tracker;
@@ -61,7 +61,7 @@ namespace DynamicBackpacks
         {
             try { Tracker?.Tick(); }
             catch (Exception e) { Logger.LogError(e); }
-            try { _packCamera?.Update(_settings.PackCameraOn.Value, _settings.PackCameraView.Value, YourPack()); }
+            try { _packCamera?.Update(_settings.PackCameraOn.Value, _settings.PackCameraView.Value, _settings.PackCameraShows.Value, YourPack()); }
             catch (Exception e)
             {
                 Logger.LogError($"Pack camera: {e}");

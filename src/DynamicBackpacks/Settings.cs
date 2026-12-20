@@ -51,6 +51,7 @@ namespace DynamicBackpacks
         internal readonly ConfigEntry<bool> PackCameraOn;
         internal readonly ConfigEntry<Game.PackView> PackCameraView;
         internal readonly ConfigEntry<int> PackCameraSize;
+        internal readonly ConfigEntry<Game.PackCameraShows> PackCameraShows;
 
         /// <summary>Raised when a setting that changes the meshes themselves changes.</summary>
         internal event Action ShapeChanged;
@@ -89,6 +90,7 @@ namespace DynamicBackpacks
             Force = config.Bind(debug, "Force fullness", ForcedFullness.Off, D("Show every pack at this fullness instead of its real one.", advanced: true));
             PackCameraOn = config.Bind(debug, "Pack camera", false, D("A small view of your own pack in the corner of the screen, so you can watch it change as you fill it from the inventory in first person.", advanced: true));
             PackCameraView = config.Bind(debug, "Pack camera view", Game.PackView.BehindLeft, D("Where the pack camera looks from.", advanced: true));
+            PackCameraShows = config.Bind(debug, "Pack camera shows", Game.PackCameraShows.PackAndBody, D("PackAndBody: your pack on your character. PackOnly: just the pack.", advanced: true));
             PackCameraSize = config.Bind(debug, "Pack camera size", 380, D("Size of the pack camera view on screen, in pixels.", new AcceptableValueRange<int>(160, 900), advanced: true));
             Verbose = config.Bind(debug, "Verbose logging", false, D("Log every pack attached, measured and built.", advanced: true));
 

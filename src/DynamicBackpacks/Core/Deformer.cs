@@ -74,7 +74,11 @@ namespace DynamicBackpacks.Core
         /// with less intensity, and gives up (vanilla) rather than ship a damaged mesh. Every step
         /// changes the whole bag evenly: easing off only around a bad triangle leaves a bump.
         /// </summary>
-        public static bool TryBuild(MeshInput mesh, DeformProfile profile, float[] emptinessFrames, out EmptyShape shape, out string why)
+        public static bool TryBuild(MeshInput mesh, DeformProfile profile, float[] emptinessFrames, out EmptyShape shape, out string why) =>
+            TryBuild(mesh, profile, emptinessFrames, out shape, out why, null, null, null);
+
+        private static bool TryBuild(MeshInput mesh, DeformProfile profile, float[] emptinessFrames, out EmptyShape shape, out string why,
+            PackFrame givenFrame, float[] givenFlex, string givenMode)
         {
             var p = profile.Clone();
             string eased = null;
@@ -86,7 +90,7 @@ namespace DynamicBackpacks.Core
             bool found = false;
             for (int attempt = 0; attempt < 8 && !found; attempt++)
             {
-                if (!BuildOnce(mesh, p, emptinessFrames, out shape, out why)) return false;
+                if (!BuildOnce(mesh, p, emptinessFrames, out shape, out why, givenFrame, givenFlex, givenMode)) return false;
                 if (Flipped(mesh, shape.Frames[shape.Frames.Length - 1].DeltaPositions) == 0)
                 {
                     found = true;
@@ -109,7 +113,7 @@ namespace DynamicBackpacks.Core
                 var plain = shape;
                 for (p.Variety = variety; p.Variety > 0.1f; p.Variety *= 0.6f)
                 {
-                    if (!BuildOnce(mesh, p, emptinessFrames, out var withVariety, out why)) break;
+                    if (!BuildOnce(mesh, p, emptinessFrames, out var withVariety, out why, givenFrame, givenFlex, givenMode)) break;
                     if (FlippedWithVariety(mesh, withVariety) == 0)
                     {
                         shape = withVariety;
@@ -209,10 +213,33 @@ namespace DynamicBackpacks.Core
             return flipped;
         }
 
-        private static bool BuildOnce(MeshInput mesh, DeformProfile profile, float[] emptinessFrames, out EmptyShape shape, out string why)
+        /// <summary>
+        /// A dropped (loot) model: no bones, so the frame comes from the worn model
+        /// (<see cref="Registration"/>, <see cref="PackFrame.TryForDropped"/>) and every vertex is bag;
+        /// anything on the wearer's side of the back panel (straps lying there) still never moves.
+        /// </summary>
+        public static bool TryBuildDropped(MeshInput mesh, PackFrame frame, DeformProfile profile, float[] emptinessFrames, out EmptyShape shape, out string why)
+        {
+            var flex = new float[mesh.VertexCount];
+            for (int i = 0; i < flex.Length; i++) flex[i] = 1f;
+            return TryBuild(mesh, profile, emptinessFrames, out shape, out why, frame, flex, "dropped");
+        }
+
+        private static bool BuildOnce(MeshInput mesh, DeformProfile profile, float[] emptinessFrames, out EmptyShape shape, out string why,
+            PackFrame givenFrame = null, float[] givenFlex = null, string givenMode = null)
         {
             shape = null;
-            if (!PackFrame.TryMeasureAny(mesh, out var frame, out var flex, out var mode, out why)) return false;
+            PackFrame frame;
+            float[] flex;
+            string mode;
+            if (givenFrame != null)
+            {
+                frame = givenFrame;
+                flex = givenFlex;
+                mode = givenMode;
+                why = null;
+            }
+            else if (!PackFrame.TryMeasureAny(mesh, out frame, out flex, out mode, out why)) return false;
 
             int n = mesh.VertexCount;
             var islands = Islands.Find(mesh.Positions, mesh.Triangles, out int islandCount);

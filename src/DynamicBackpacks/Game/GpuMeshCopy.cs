@@ -139,6 +139,7 @@ namespace DynamicBackpacks.Game
             if (inside < vertices.Length * 0.98f || spread.size.magnitude < src.bounds.size.magnitude * 0.5f)
                 throw new InvalidOperationException($"vertices do not match the original ({inside} of {vertices.Length} inside its bounds)");
 
+            if (!src.HasVertexAttribute(VertexAttribute.BlendIndices)) return;   // a static mesh: no bones to check
             var weights = copy.boneWeights;
             if (weights.Length != vertices.Length) throw new InvalidOperationException("bone weights did not come across");
             int bones = src.bindposes.Length, bad = 0;

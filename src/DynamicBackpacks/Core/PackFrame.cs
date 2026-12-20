@@ -226,6 +226,58 @@ namespace DynamicBackpacks.Core
             return true;
         }
 
+        /// <summary>
+        /// The frame of a dropped model, from its worn model's frame and the rigid motion that maps
+        /// dropped-model points onto the worn model (worn = R * dropped + T). The axes and the back
+        /// panel carry over; size is measured again, because dropped models are modelled stuffed.
+        /// </summary>
+        public static bool TryForDropped(PackFrame worn, M3 r, V3 t, V3[] dropped, out PackFrame frame, out string why)
+        {
+            frame = null;
+            // Inverse of a rotation is its transpose: dropped = R^T (worn - T).
+            V3 Back(V3 v) => new V3(V3.Dot(r.C0, v), V3.Dot(r.C1, v), V3.Dot(r.C2, v));
+            var f = new PackFrame
+            {
+                Origin = Back(worn.Origin - t),
+                Right = Back(worn.Right),
+                Up = Back(worn.Up),
+                Back = Back(worn.Back),
+                PanelW = worn.PanelW,
+            };
+            var us = new List<float>();
+            var vs = new List<float>();
+            var ws = new List<float>();
+            foreach (var p in dropped)
+            {
+                var c = f.ToFrame(p);
+                if (c.Z <= f.PanelW) continue;
+                us.Add(c.X);
+                vs.Add(c.Y);
+                ws.Add(c.Z);
+            }
+            if (ws.Count < 50)
+            {
+                why = "dropped model has nothing behind the back panel";
+                return false;
+            }
+            var su = us.ToArray(); var sv = vs.ToArray(); var sw = ws.ToArray();
+            Array.Sort(su); Array.Sort(sv); Array.Sort(sw);
+            f.Depth = Percentile(sw, 0.99f) - f.PanelW;
+            f.BottomV = Percentile(sv, 0.01f);
+            f.Height = Percentile(sv, 0.99f) - f.BottomV;
+            float uLow = Percentile(su, 0.02f), uHigh = Percentile(su, 0.98f);
+            f.CentreU = (uLow + uHigh) * 0.5f;
+            f.Width = uHigh - uLow;
+            if (f.Depth < 0.04f || f.Height < 0.10f || f.Width < 0.08f)
+            {
+                why = $"dropped model too small to measure (depth {f.Depth:0.000}, height {f.Height:0.000})";
+                return false;
+            }
+            frame = f;
+            why = null;
+            return true;
+        }
+
         private static float Percentile(float[] sorted, float p)
         {
             int i = (int)Math.Round(p * (sorted.Length - 1));

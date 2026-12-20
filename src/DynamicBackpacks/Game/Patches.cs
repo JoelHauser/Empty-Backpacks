@@ -32,6 +32,21 @@ namespace DynamicBackpacks.Game
         private static void Prefix(BackpackSkin __instance) => Plugin.Tracker?.Detach(__instance);
     }
 
+    // LootItem.Init / Kill: a pack starts / stops lying in the world (dropped by anyone, or spawned as loot).
+    [HarmonyPatch(typeof(EFT.Interactive.LootItem), nameof(EFT.Interactive.LootItem.Init))]
+    internal static class LootInitPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(EFT.Interactive.LootItem __instance) => Plugin.Tracker?.TrackLoot(__instance);
+    }
+
+    [HarmonyPatch(typeof(EFT.Interactive.LootItem), nameof(EFT.Interactive.LootItem.Kill))]
+    internal static class LootKillPatch
+    {
+        [HarmonyPrefix]
+        private static void Prefix(EFT.Interactive.LootItem __instance) => Plugin.Tracker?.ForgetLoot(__instance);
+    }
+
     [HarmonyPatch(typeof(Grid), nameof(Grid.SetLayout), new[] { typeof(IntVec2), typeof(LocationInGrid), typeof(bool), typeof(bool) })]
     internal static class GridSetLayoutPatch
     {

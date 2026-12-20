@@ -106,7 +106,7 @@ namespace DynamicBackpacks.Game
                 return;
             }
             MeshInput input;
-            try { input = Read(entry.Readable != null ? entry.Readable : source, entry.BoneNames); }
+            try { input = ReadInput(entry.Readable != null ? entry.Readable : source, entry.BoneNames); }
             catch (Exception e)
             {
                 Fail(entry, "could not read mesh: " + e.Message);
@@ -300,7 +300,11 @@ namespace DynamicBackpacks.Game
             _users.Clear();
         }
 
-        private static MeshInput Read(Mesh mesh, string[] boneNames)
+        /// <summary>
+        /// A readable mesh's data for the core. <paramref name="boneNames"/> null: a static (dropped)
+        /// mesh, no bone data read. <paramref name="withUv"/>: also the first UV set (to line models up).
+        /// </summary>
+        internal static MeshInput ReadInput(Mesh mesh, string[] boneNames, bool withUv = false)
         {
             int n = mesh.vertexCount;
             var input = new MeshInput
@@ -317,6 +321,24 @@ namespace DynamicBackpacks.Game
             {
                 input.Tangents = new V3[n];
                 for (int i = 0; i < n; i++) input.Tangents[i] = new V3(tangents[i].x, tangents[i].y, tangents[i].z);
+            }
+            if (withUv)
+            {
+                var uv = new List<Vector2>(n);
+                mesh.GetUVs(0, uv);
+                if (uv.Count == n)
+                {
+                    input.Uv = new float[n * 2];
+                    for (int i = 0; i < n; i++) { input.Uv[i * 2] = uv[i].x; input.Uv[i * 2 + 1] = uv[i].y; }
+                }
+            }
+            if (boneNames == null)
+            {
+                input.BoneIndices = new int[n * 4];
+                input.BoneWeights = new float[n * 4];
+                input.Bindposes = new float[0];
+                input.BoneNames = new string[0];
+                return input;
             }
             var weights = mesh.boneWeights;
             if (weights.Length != n) throw new InvalidOperationException("no bone weights");

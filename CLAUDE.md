@@ -13,8 +13,12 @@ approach and why.
 - **0.2.0** (2026-12-20): every pack (geometric bag mode, GPU read-back), variety, BackpackGunSlot
   gun follows the surface, Fika reasoning (no packets needed).
   - Harness: all checks pass.
-  - Built. Not installed, not run in game.
-- Read the "Added in 0.2.0" section of docs/ARCHITECTURE.md.
+  - Installed in H:\SPT4.1.X FIKA and H:\SPT4.1.X 2026-12-20 (DLL 367788bc = zip). Not run in game.
+- **0.3.0** (2026-12-20): dropped and world-spawned packs (UV line-up with the worn model, baked
+  shared meshes, face-down shift) and the debug pack camera.
+  - Offline worn and dropped tests pass.
+  - Built. Not installed (0.2.0 is in both installs), not run in game.
+- Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)
 

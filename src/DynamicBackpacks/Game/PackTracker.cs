@@ -54,6 +54,7 @@ namespace DynamicBackpacks.Game
 
         private readonly Settings _settings;
         private readonly DeformedMeshes _meshes;
+        private readonly DroppedPacks _dropped;
         private readonly Dictionary<BackpackSkin, WornPack> _worn = new Dictionary<BackpackSkin, WornPack>();
         private readonly Dictionary<CompoundItem, PackState> _packs = new Dictionary<CompoundItem, PackState>();
         private readonly List<WornPack> _scratch = new List<WornPack>();
@@ -66,12 +67,22 @@ namespace DynamicBackpacks.Game
         {
             _settings = settings;
             _meshes = new DeformedMeshes(settings.Profile());
+            _dropped = new DroppedPacks(settings.Profile(), BindItem, UnbindItem);
             _settings.ShapeChanged += OnShapeChanged;
         }
 
         internal IEnumerable<WornPack> Worn => _worn.Values;
         internal int MeshCount => _meshes.Count;
         internal DeformedMeshes Meshes => _meshes;
+        internal IReadOnlyList<DroppedPacks.Dropped> Dropped => _dropped.All;
+
+        internal void TrackLoot(EFT.Interactive.LootItem loot)
+        {
+            try { _dropped.Track(loot); }
+            catch (Exception e) { Plugin.Log.LogError($"Tracking a dropped pack: {e}"); }
+        }
+
+        internal void ForgetLoot(EFT.Interactive.LootItem loot) => _dropped.Forget(loot);
 
         /// <summary>Extra lines for the verbose heartbeat (compatibility modules add theirs).</summary>
         internal event Action<Action<string>> Reporting;
@@ -131,6 +142,7 @@ namespace DynamicBackpacks.Game
             {
                 _rebuildAt = -1f;
                 _meshes.SetProfile(_settings.Profile());
+                _dropped.SetProfile(_settings.Profile());
             }
 
             // Models get reused for another pack item (bot pools): re-read the slot now and then.
@@ -150,6 +162,8 @@ namespace DynamicBackpacks.Game
             float? forced = _settings.Forced();
             float minimum = _settings.MinimumFullness.Value;
             float transition = _settings.Transition.Value;
+
+            _dropped.Tick(DroppedState, _settings.Enabled.Value && _settings.DroppedPacks.Value);
 
             if (_settings.Verbose.Value) Heartbeat(now);
 
@@ -207,6 +221,8 @@ namespace DynamicBackpacks.Game
             _ticks = 0;
             foreach (var worn in _worn.Values)
                 Plugin.Verbose($"  {worn}: {worn.State}, emptiness {worn.Current:0.00} -> {worn.Target:0.00}");
+            foreach (var d in _dropped.All)
+                Plugin.Verbose($"  Dropped {d.Pack?.StringTemplateId} ({d.Originals[0]?.name}): {d.State}");
             Reporting?.Invoke(Plugin.Verbose);
         }
 
@@ -225,12 +241,43 @@ namespace DynamicBackpacks.Game
         {
             _settings.ShapeChanged -= OnShapeChanged;
             RestoreAll();
+            _dropped.Dispose();
             _worn.Clear();
             _packs.Clear();
             _meshes.Dispose();
         }
 
         // ---- helpers -----------------------------------------------------------------------
+
+        /// <summary>What a dropped pack should show: the same fullness and variety it would have worn.</summary>
+        private (float, float[], bool) DroppedState(CompoundItem pack)
+        {
+            var state = StateOf(pack);
+            if (state == null) return (0f, null, false);
+            float? forced = _settings.Forced();
+            float minimum = _settings.MinimumFullness.Value;
+            float fullness = forced ?? state.Fullness;
+            float shown = minimum + (1f - minimum) * Mathf.Clamp01(fullness);
+            if (_settings.Scope.Value != PackScope.AllPacks && pack.StringTemplateId != PilgrimTemplate) return (0f, null, true);
+            return (1f - shown, state.VarietyFor(shown, pack.Id, _settings.Variety.Value), true);
+        }
+
+        private void BindItem(CompoundItem pack)
+        {
+            if (!_packs.TryGetValue(pack, out var state))
+            {
+                _packs[pack] = state = new PackState();
+                Measure(pack, state);
+            }
+            else if (state.Users <= 0) Measure(pack, state);
+            state.Users++;
+            state.UnusedSince = -1f;
+        }
+
+        private void UnbindItem(CompoundItem pack)
+        {
+            if (pack != null && _packs.TryGetValue(pack, out var old) && --old.Users <= 0) old.UnusedSince = Time.unscaledTime;
+        }
 
         private void OnShapeChanged() => _rebuildAt = Time.unscaledTime + 0.5f;
 

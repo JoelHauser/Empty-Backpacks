@@ -31,6 +31,7 @@ namespace DynamicBackpacks
         internal readonly ConfigEntry<bool> YourPack;
         internal readonly ConfigEntry<bool> BotPacks;
         internal readonly ConfigEntry<bool> PreviewPacks;
+        internal readonly ConfigEntry<bool> DroppedPacks;
         internal readonly ConfigEntry<PackScope> Scope;
 
         internal readonly ConfigEntry<float> Strength;
@@ -46,6 +47,9 @@ namespace DynamicBackpacks
         internal readonly ConfigEntry<bool> Overlay;
         internal readonly ConfigEntry<ForcedFullness> Force;
         internal readonly ConfigEntry<bool> Verbose;
+        internal readonly ConfigEntry<bool> PackCameraOn;
+        internal readonly ConfigEntry<Game.PackView> PackCameraView;
+        internal readonly ConfigEntry<int> PackCameraSize;
 
         /// <summary>Raised when a setting that changes the meshes themselves changes.</summary>
         internal event Action ShapeChanged;
@@ -61,6 +65,7 @@ namespace DynamicBackpacks
             YourPack = config.Bind(general, "Your backpack", true, D("Your own pack, in raid and in third person."));
             BotPacks = config.Bind(general, "Bot backpacks", true, D("Packs on bots, other players and bodies."));
             PreviewPacks = config.Bind(general, "Inventory preview", true, D("The character model on the inventory and gear screens."));
+            DroppedPacks = config.Bind(general, "Dropped and world packs", true, D("Packs lying on the ground, dropped or spawned as loot, look as full as they are."));
             Scope = config.Bind(general, "Packs", PackScope.AllPacks,
                 D("AllPacks: every pack, vanilla and modded. PilgrimOnly: only the Pilgrim, the pack the look was first tuned on."));
 
@@ -80,6 +85,9 @@ namespace DynamicBackpacks
             const string debug = "4. Debug";
             Overlay = config.Bind(debug, "Show fullness", false, D("On-screen readout: fullness, cells used, profile and mesh state of your pack.", advanced: true));
             Force = config.Bind(debug, "Force fullness", ForcedFullness.Off, D("Show every pack at this fullness instead of its real one.", advanced: true));
+            PackCameraOn = config.Bind(debug, "Pack camera", false, D("A small view of your own pack in the corner of the screen, so you can watch it change as you fill it from the inventory in first person.", advanced: true));
+            PackCameraView = config.Bind(debug, "Pack camera view", Game.PackView.BehindLeft, D("Where the pack camera looks from.", advanced: true));
+            PackCameraSize = config.Bind(debug, "Pack camera size", 380, D("Size of the pack camera view on screen, in pixels.", new AcceptableValueRange<int>(160, 900), advanced: true));
             Verbose = config.Bind(debug, "Verbose logging", false, D("Log every pack attached, measured and built.", advanced: true));
 
             Strength.SettingChanged += (_, __) => ShapeChanged?.Invoke();

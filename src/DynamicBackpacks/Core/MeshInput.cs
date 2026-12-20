@@ -26,6 +26,9 @@ namespace DynamicBackpacks.Core
         /// </summary>
         public string[] BoneNames;
 
+        /// <summary>First UV set, two floats per vertex; null if unknown. Used to line a dropped model up with its worn one.</summary>
+        public float[] Uv;
+
         public int VertexCount => Positions.Length;
 
         /// <summary>The bind position of a bone in mesh space: the inverse bind pose applied to the origin.</summary>

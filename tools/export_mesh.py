@@ -25,6 +25,8 @@ def write(m, bones):
         f.write(b'PMSH'); f.write(struct.pack('<iiiii', len(name), n, len(I), len(BP), len(bones))); f.write(name)
         for a in (V, N, Tg, I, BI, BW, BP): f.write(np.ascontiguousarray(a).tobytes())
         for b in bones: e = b.encode(); f.write(struct.pack('<i', len(e))); f.write(e)
+        UV = np.ascontiguousarray(np.array(h.m_UV0, '<f4').reshape(n, -1)[:, :2]) if h.m_UV0 else np.zeros((n, 2), '<f4')
+        f.write(struct.pack('<i', 1)); f.write(UV.tobytes())
     print(path, n, len(I)//3, len(BP))
 seen = set()
 for o in env.objects:

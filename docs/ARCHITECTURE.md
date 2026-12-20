@@ -173,6 +173,39 @@ In the bag's own frame (u right, v up, w away from the wearer, measured from the
 - It is a soft dependency, resolved by name; a missing name logs one warning and the compat stays off.
 - The verbose heartbeat prints each mount's own status line.
 
+## 3c. Added in 0.3.0
+
+### Dropped and world-spawned packs (Game/DroppedPacks.cs)
+- A pack's prefab root is a `DressItem` with `LootPrefab` ("Loot") and `DressPrefab` ("Skin")
+  children; `EnableLoot` switches between them. So a pack lying in the world still holds its
+  inactive worn model, even if nobody ever wore it.
+- All dropped meshes (LOD0/1 and the SHADOW casters) sit untransformed under "Loot" and share
+  one space. The collider is never changed.
+- **Orientation from texture coordinates.** Worn and dropped models share a texture, so matching UVs
+  gives point pairs, and a trimmed Horn fit gives worn ≈ R * dropped + T (`Core/Registration`).
+  - Shape-only matching (24 axis rotations plus ICP, `tools/register.py`) was tried first and
+    rejected: it could not tell back from front on half the packs.
+  - Fit error is 0-56 mm, because dropped models are modelled stuffed, but the orientation is clear.
+- `PackFrame.TryForDropped` keeps the worn axes and back panel and re-measures size.
+  `Deformer.TryBuildDropped`: every vertex is bag, and the panel side never moves.
+- **Baked meshes.** Static meshes cannot blend, so states are baked into mesh copies:
+  - Emptiness is quantized to 1/40 and variety weights to 1/10.
+  - Copies are shared by every dropped pack in the same state, and refcounted; unused copies are
+    destroyed after 10 s.
+  - The state snaps, with no easing.
+- **Lying face down** (Back pointing down): the bake shifts the whole bag by the outer face's
+  collapse, so the front stays on the ground.
+- Meshes without a CPU copy go through `GpuMeshCopy` (the bone-weight check is skipped for static meshes).
+- BackpackGunSlot's loose-pack gun re-measures when the mesh changes, so it should sit on the
+  baked surface without help. Unverified.
+- Harness: `Harness --dropped <worn dir> <drop dir> <out>`. All 8 tested pass (6 vanilla, 2 WTT-CAG).
+
+### Debug pack camera (Game/PackCamera.cs)
+- F12 Debug > Pack camera / view / size: a corner view of your own pack.
+- Its camera renders into a texture only while switched on.
+- Your body's renderers are shown to that camera only, even if first person hides them, and are put
+  back after it draws.
+
 ## 4. Status against the roadmap (0.1.0)
 
 | Item | State |

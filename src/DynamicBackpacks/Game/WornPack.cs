@@ -215,6 +215,8 @@ namespace DynamicBackpacks.Game
         }
 
         /// <summary>Bone names from the skin's bone paths ("Root_Joint/.../Base HumanBackpack" -> "Base HumanBackpack").</summary>
+        internal static string[] BoneNamesOf(Skin skin) => BoneNames(skin);
+
         private static string[] BoneNames(Skin skin)
         {
             var paths = skin != null ? skin._bonePaths : null;

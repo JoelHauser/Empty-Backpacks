@@ -12,7 +12,10 @@ def read(p):
     names = []
     for _ in range(nn):
         l = struct.unpack_from('<i', b, o)[0]; o += 4; names.append(b[o:o+l].decode()); o += l
-    return dict(name=name, V=V, N=N, T=T, BI=BI, BW=BW, BP=BP, bones=names)
+    UV = None
+    if o + 4 <= len(b) and struct.unpack_from('<i', b, o)[0] == 1:
+        o += 4; UV = arr(n*2, '<f4', (n, 2))
+    return dict(name=name, V=V, N=N, T=T, BI=BI, BW=BW, BP=BP, bones=names, UV=UV)
 def bind_pos(m, suffix):
     for i, nm in enumerate(m['bones']):
         if nm.endswith(suffix): return np.linalg.inv(m['BP'][i])[:3, 3]

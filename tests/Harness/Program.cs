@@ -14,6 +14,7 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        if (args[0] == "--dropped") return Dropped(args[1], args[2], args[3]);
         string outDir = args[args.Length - 1];
         var inDirs = args.Take(args.Length - 1).ToArray();
         Directory.CreateDirectory(outDir);
@@ -38,6 +39,39 @@ internal static class Program
                 Console.WriteLine($"  variety: {shape.Variations.Length} shapes, largest move {most * 100:0.0} cm");
             }
             Write(Path.Combine(outDir, mesh.Name + ".pdef"), shape);
+        }
+        Console.WriteLine(_failures == 0 ? "ALL CHECKS PASSED" : $"{_failures} CHECKS FAILED");
+        return _failures;
+    }
+
+    /// <summary>
+    /// Dropped models: each LOD0 is lined up with the worn mesh it shares most UVs with, then built
+    /// and checked like a worn mesh (minus the harness check: a dropped model has no bones).
+    /// </summary>
+    private static int Dropped(string wornDir, string dropDir, string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        var worn = Directory.GetFiles(wornDir, "*.pmsh").Select(Read).Where(m => m.Name.IndexOf("lod1", StringComparison.OrdinalIgnoreCase) < 0).ToList();
+        foreach (var path in Directory.GetFiles(dropDir, "*.pmsh").OrderBy(p => p))
+        {
+            var drop = Read(path);
+            if (drop.Name.Contains("SHADOW") || drop.Name.IndexOf("lod1", StringComparison.OrdinalIgnoreCase) >= 0 || drop.Name.EndsWith("lod01")) continue;
+            MeshInput best = null; M3 r = M3.Identity; V3 t = V3.Zero; int bestPairs = 0; float err = 0;
+            foreach (var w in worn)
+                if (Registration.TryByUv(w, drop, out var rr, out var tt, out int pairs, out float e) && pairs > bestPairs)
+                { best = w; r = rr; t = tt; bestPairs = pairs; err = e; }
+            if (best == null) { Fail($"{drop.Name}: no worn mesh shares its UVs"); continue; }
+            if (!Deformer.TryBuild(best, new DeformProfile(), Deformer.DefaultFrames, out var wornShape, out var why)) { Fail($"{best.Name}: {why}"); continue; }
+            if (!PackFrame.TryForDropped(wornShape.Frame, r, t, drop.Positions, out var frame, out why)) { Fail($"{drop.Name}: {why}"); continue; }
+            if (!Deformer.TryBuildDropped(drop, frame, new DeformProfile(), Deformer.DefaultFrames, out var shape, out why)) { Fail($"{drop.Name}: {why}"); continue; }
+            Console.WriteLine($"{drop.Name} <- {best.Name}: {bestPairs} UV pairs, fit {err * 1000:0} mm; {shape.Summary}");
+            int flips = Deformer.Flipped(drop, shape.Frames.Last().DeltaPositions);
+            if (flips > 0) Fail($"{flips} flips");
+            float behind = 0;
+            for (int v = 0; v < drop.VertexCount; v++)
+                if (frame.ToFrame(drop.Positions[v]).Z < frame.PanelW - 0.005f) behind = Math.Max(behind, shape.Frames.Last().DeltaPositions[v].Length);
+            if (behind > 0.002f) Fail($"moved {behind * 1000:0.0} mm on the wearer's side of the back panel");
+            Write(Path.Combine(outDir, Path.GetFileNameWithoutExtension(path) + ".pdef"), shape);
         }
         Console.WriteLine(_failures == 0 ? "ALL CHECKS PASSED" : $"{_failures} CHECKS FAILED");
         return _failures;
@@ -178,6 +212,11 @@ internal static class Program
         m.BoneWeights = new float[n * 4]; for (int i = 0; i < n * 4; i++) m.BoneWeights[i] = r.ReadSingle();
         m.Bindposes = new float[nb * 16]; for (int i = 0; i < nb * 16; i++) m.Bindposes[i] = r.ReadSingle();
         m.BoneNames = new string[nn]; for (int i = 0; i < nn; i++) m.BoneNames[i] = Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt32()));
+        if (r.BaseStream.Position + 4 <= r.BaseStream.Length && r.ReadInt32() == 1)
+        {
+            m.Uv = new float[n * 2];
+            for (int i = 0; i < n * 2; i++) m.Uv[i] = r.ReadSingle();
+        }
         return m;
     }
 

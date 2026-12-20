@@ -60,8 +60,8 @@ namespace DynamicBackpacks
             YourPack = config.Bind(general, "Your backpack", true, D("Your own pack, in raid and in third person."));
             BotPacks = config.Bind(general, "Bot backpacks", true, D("Packs on bots, other players and bodies."));
             PreviewPacks = config.Bind(general, "Inventory preview", true, D("The character model on the inventory and gear screens."));
-            Scope = config.Bind(general, "Packs", PackScope.PilgrimOnly,
-                D("PilgrimOnly: only the Pilgrim, the pack this early version was tuned on. AllPacks: every pack with a fitting model (experimental)."));
+            Scope = config.Bind(general, "Packs", PackScope.AllPacks,
+                D("AllPacks: every pack, vanilla and modded. PilgrimOnly: only the Pilgrim, the pack the look was first tuned on."));
 
             const string look = "2. Look";
             Strength = config.Bind(look, "Strength", 1f, D("How strongly an empty pack collapses. 0 is vanilla.", new AcceptableValueRange<float>(0f, 1f)));

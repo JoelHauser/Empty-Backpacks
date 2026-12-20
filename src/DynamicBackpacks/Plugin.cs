@@ -14,6 +14,8 @@ namespace DynamicBackpacks
     /// weight or profile data is ever changed, so the mod can be removed at any time.
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    // Soft: only so BackpackGunSlot loads first when it is installed (see Compat/GunOnPackCompat).
+    [BepInDependency(Compat.GunOnPackCompat.Guid, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "com.mybutthasarash.dynamicbackpacks";
@@ -45,6 +47,8 @@ namespace DynamicBackpacks
             var harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(Plugin).Assembly);
             _teardown.Add(harmony.UnpatchSelf);
+            var gunUndo = Compat.GunOnPackCompat.TryEnable(harmony);
+            if (gunUndo != null) _teardown.Add(gunUndo);
 
             Logger.LogInfo($"{PluginName} {PluginVersion} loaded");
         }

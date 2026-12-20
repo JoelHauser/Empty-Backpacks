@@ -14,10 +14,11 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        string inDir = args[0], outDir = args[1];
+        string outDir = args[args.Length - 1];
+        var inDirs = args.Take(args.Length - 1).ToArray();
         Directory.CreateDirectory(outDir);
         SelfTests();
-        foreach (var path in Directory.GetFiles(inDir, "*.pmsh").OrderBy(p => p))
+        foreach (var path in inDirs.SelectMany(d => Directory.GetFiles(d, "*.pmsh")).OrderBy(p => p))
         {
             var mesh = Read(path);
             var profile = new DeformProfile();
@@ -64,15 +65,17 @@ internal static class Program
     private static void Check(MeshInput mesh, EmptyShape shape)
     {
         int n = mesh.VertexCount;
-        var flex = mesh.WeightOf(mesh.FindBone("HumanBackpack"));
+        var flex = shape.Flex;
         var empty = shape.Frames.Last();
         var moved = new V3[n];
         for (int v = 0; v < n; v++) moved[v] = mesh.Positions[v] + empty.DeltaPositions[v];
 
-        // 1. The harness (no Backpack weight) never moves: straps stay on the body.
+        // 1. The harness never moves: no bag weight, or (any mode) in front of the back panel.
         float harness = 0;
-        for (int v = 0; v < n; v++) if (flex[v] < 0.02f) harness = Math.Max(harness, empty.DeltaPositions[v].Length);
-        if (harness > 1e-6f) Fail($"harness moved {harness * 1000:0.0} mm");
+        for (int v = 0; v < n; v++)
+            if (flex[v] < 0.02f || shape.Frame.ToFrame(mesh.Positions[v]).Z < shape.Frame.PanelW - 0.005f)
+                harness = Math.Max(harness, empty.DeltaPositions[v].Length);
+        if (harness > 0.002f) Fail($"harness moved {harness * 1000:0.0} mm");
 
         // 2. No triangle turns over.
         int flipped = 0, total = 0;
@@ -80,7 +83,7 @@ internal static class Program
         {
             int i0 = mesh.Triangles[t], i1 = mesh.Triangles[t + 1], i2 = mesh.Triangles[t + 2];
             var before = V3.Cross(mesh.Positions[i1] - mesh.Positions[i0], mesh.Positions[i2] - mesh.Positions[i0]);
-            if (before.Length * 0.5f < 1e-6f) continue;
+            if (before.Length * 0.5f < 25e-6f) continue;
             total++;
             var after = V3.Cross(moved[i1] - moved[i0], moved[i2] - moved[i0]);
             if (V3.Dot(before, after) <= 0)

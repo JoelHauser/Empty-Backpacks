@@ -17,8 +17,14 @@ namespace DynamicBackpacks.Core
     public sealed class EmptyShape
     {
         public PackFrame Frame;
+        /// <summary>The profile the shape was built with, after any easing off.</summary>
+        public DeformProfile Profile;
         public ShapeFrame[] Frames;
         public int Vertices, MovingVertices, RigidParts;
+        /// <summary>How much each vertex belongs to the bag (0 harness, 1 bag).</summary>
+        public float[] Flex;
+        /// <summary>How the bag was told from the harness ("Backpack bone", "torso", "torso, side bag").</summary>
+        public string Mode;
         public string Summary;
     }
 
@@ -45,8 +51,11 @@ namespace DynamicBackpacks.Core
         /// <summary>Frames built by default: half empty and empty. Unity interpolates between them.</summary>
         public static readonly float[] DefaultFrames = { 0.5f, 1f };
 
-        /// <summary>Triangles smaller than this (m²) are slivers; turning one over cannot be seen.</summary>
-        private const float Sliver = 1e-6f;
+        /// <summary>
+        /// Triangles smaller than this (m², 5 x 5 mm) cannot be seen turned over: high-poly modded
+        /// packs have many such slivers, and easing a whole bag off for them made it look full.
+        /// </summary>
+        private const float Sliver = 25e-6f;
 
         /// <summary>
         /// Builds the shape. If any triangle would turn over, rebuilds with gentler folds, then
@@ -57,6 +66,7 @@ namespace DynamicBackpacks.Core
         {
             var p = profile.Clone();
             string eased = null;
+            shape = null;
             for (int attempt = 0; attempt < 8; attempt++)
             {
                 if (!BuildOnce(mesh, p, emptinessFrames, out shape, out why)) return false;
@@ -78,9 +88,32 @@ namespace DynamicBackpacks.Core
                     eased = $"intensity {p.Intensity:0.00}";
                 }
             }
+            if (Environment.GetEnvironmentVariable("DB_FLIPS") == "1" && shape != null)
+                DescribeFlips(mesh, shape);
             shape = null;
             why = "could not deform without turning triangles over";
             return false;
+        }
+
+        private static void DescribeFlips(MeshInput mesh, EmptyShape shape)
+        {
+            var dp = shape.Frames[shape.Frames.Length - 1].DeltaPositions;
+            var tris = mesh.Triangles;
+            var pos = mesh.Positions;
+            int shown = 0;
+            for (int t = 0; t + 2 < tris.Length && shown < 12; t += 3)
+            {
+                int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                var before = V3.Cross(pos[b] - pos[a], pos[c] - pos[a]);
+                if (before.Length * 0.5f < Sliver) continue;
+                var after = V3.Cross(pos[b] + dp[b] - pos[a] - dp[a], pos[c] + dp[c] - pos[a] - dp[a]);
+                if (V3.Dot(before, after) > 0f) continue;
+                shown++;
+                var f = shape.Frame;
+                Console.WriteLine($"    flip {t / 3}: area {before.Length * 5e5f:0.00} mm2, uvw {f.ToFrame(pos[a])}, " +
+                    $"d {dp[a].Length * 1000:0.0}/{dp[b].Length * 1000:0.0}/{dp[c].Length * 1000:0.0} mm, flex {shape.Flex[a]:0.00}/{shape.Flex[b]:0.00}/{shape.Flex[c]:0.00}, " +
+                    $"normal {before.Normalized}");
+            }
         }
 
         /// <summary>Non-sliver triangles whose facing turns more than 90 degrees.</summary>
@@ -103,14 +136,7 @@ namespace DynamicBackpacks.Core
         private static bool BuildOnce(MeshInput mesh, DeformProfile profile, float[] emptinessFrames, out EmptyShape shape, out string why)
         {
             shape = null;
-            int bag = mesh.FindBone("HumanBackpack");
-            if (bag < 0)
-            {
-                why = "no Backpack bone";
-                return false;
-            }
-            var flex = mesh.WeightOf(bag);
-            if (!PackFrame.TryMeasure(mesh, flex, out var frame, out why)) return false;
+            if (!PackFrame.TryMeasureAny(mesh, out var frame, out var flex, out var mode, out why)) return false;
 
             int n = mesh.VertexCount;
             var islands = Islands.Find(mesh.Positions, mesh.Triangles, out int islandCount);
@@ -158,14 +184,42 @@ namespace DynamicBackpacks.Core
             shape = new EmptyShape
             {
                 Frame = frame,
+                Profile = profile.Clone(),
+                Flex = flex,
+                Mode = mode,
                 Frames = frames,
                 Vertices = n,
                 MovingVertices = moving,
                 RigidParts = rigidCount,
-                Summary = $"{mesh.Name}: {n} vertices, {moving} move, {rigidCount} rigid parts of {islandCount}; {frame}",
+                Summary = $"{mesh.Name} [{mode}]: {n} vertices, {moving} move, {rigidCount} rigid parts of {islandCount}; {frame}",
             };
             why = null;
             return true;
+        }
+
+        /// <summary>
+        /// How far the bag's surface at <paramref name="meshPoint"/> moves when the blend shape
+        /// shows <paramref name="emptiness"/>, interpolated between frames exactly as Unity does
+        /// (linear from 0 to the first frame, then frame to frame). For use by things fixed to the
+        /// bag, such as a gun hung on its side.
+        /// </summary>
+        public static V3 DeltaAt(EmptyShape shape, float emptiness, V3 meshPoint)
+        {
+            if (emptiness <= 0f || shape?.Frames == null || shape.Frames.Length == 0) return V3.Zero;
+            float lastE = 0f;
+            V3 lastD = V3.Zero;
+            foreach (var frame in shape.Frames)
+            {
+                var d = new Field(shape.Frame, shape.Profile, Clamp01(frame.Emptiness * shape.Profile.Intensity)).Apply(meshPoint) - meshPoint;
+                if (emptiness <= frame.Emptiness)
+                {
+                    float a = (emptiness - lastE) / (frame.Emptiness - lastE);
+                    return lastD + (d - lastD) * a;
+                }
+                lastE = frame.Emptiness;
+                lastD = d;
+            }
+            return lastD;
         }
 
         private static V3 Blend(Field field, V3 p, float k) => p + (field.Apply(p) - p) * k;

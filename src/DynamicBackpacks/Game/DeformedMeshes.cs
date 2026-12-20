@@ -32,6 +32,10 @@ namespace DynamicBackpacks.Game
             internal string Failure;
             internal int FailedGeneration = -1;
             internal string Summary;
+            /// <summary>For meshes without a CPU copy: the read-back from the graphics card, then its readable rebuild.</summary>
+            internal GpuMeshCopy Readback;
+            internal Mesh Readable;
+            internal string[] BoneNames;
         }
 
         private sealed class Built
@@ -46,6 +50,7 @@ namespace DynamicBackpacks.Game
         private readonly Dictionary<Mesh, Entry> _entries = new Dictionary<Mesh, Entry>();
         private readonly Dictionary<Mesh, int> _users = new Dictionary<Mesh, int>();
         private readonly List<Mesh> _retired = new List<Mesh>();
+        private readonly Dictionary<Mesh, EmptyShape> _shapes = new Dictionary<Mesh, EmptyShape>();
         private DeformProfile _profile;
         private int _generation;
         private float _nextSweep;
@@ -73,7 +78,8 @@ namespace DynamicBackpacks.Game
             if (source == null) { info = "no mesh"; return State.Failed; }
             if (!_entries.TryGetValue(source, out var entry)) _entries[source] = entry = new Entry { Source = source };
 
-            if (entry.Generation != _generation && entry.Build == null && entry.FailedGeneration != _generation) Start(entry, boneNames);
+            if (boneNames != null) entry.BoneNames = boneNames;
+            if (entry.Generation != _generation && entry.Build == null && entry.Readback == null && entry.FailedGeneration != _generation) Start(entry);
 
             info = entry.Failure ?? entry.Summary;
             if (entry.Clone != null)
@@ -85,18 +91,19 @@ namespace DynamicBackpacks.Game
             return entry.FailedGeneration == _generation ? State.Failed : State.Building;
         }
 
-        private void Start(Entry entry, string[] boneNames)
+        private void Start(Entry entry)
         {
             var source = entry.Source;
-            if (!source.isReadable)
+            if (!source.isReadable && entry.Readable == null)
             {
-                // Modded packs often ship without a CPU copy. Reading them back from the graphics
-                // card is planned; until then they stay vanilla.
-                Fail(entry, "mesh is not readable (no CPU copy), left vanilla");
+                // Modded packs often ship without a CPU copy: read it back from the graphics card
+                // first (asynchronously); Tick comes back here when the readable copy is ready.
+                entry.Readback = new GpuMeshCopy(source);
+                Plugin.Verbose($"{source.name}: no CPU copy, reading it back from the graphics card");
                 return;
             }
             MeshInput input;
-            try { input = Read(source, boneNames); }
+            try { input = Read(entry.Readable != null ? entry.Readable : source, entry.BoneNames); }
             catch (Exception e)
             {
                 Fail(entry, "could not read mesh: " + e.Message);
@@ -124,6 +131,22 @@ namespace DynamicBackpacks.Game
         {
             foreach (var entry in _entries.Values)
             {
+                if (entry.Readback != null && entry.Source != null)
+                {
+                    var read = entry.Readback;
+                    if (read.Failure == null && !read.Done) continue;
+                    entry.Readback = null;
+                    var copy = read.Build(out var why);
+                    if (copy == null)
+                    {
+                        Fail(entry, why);
+                        continue;
+                    }
+                    entry.Readable = copy;
+                    Plugin.Verbose($"{entry.Source.name}: read back from the graphics card ({copy.vertexCount} vertices)");
+                    Start(entry);
+                    continue;
+                }
                 if (entry.Build == null || !entry.Build.IsCompleted) continue;
                 var task = entry.Build;
                 entry.Build = null;
@@ -152,7 +175,7 @@ namespace DynamicBackpacks.Game
         private void Finish(Entry entry, Built built)
         {
             var source = entry.Source;
-            var clone = Object.Instantiate(source);
+            var clone = Object.Instantiate(entry.Readable != null ? entry.Readable : source);
             clone.name = source.name + " (DynamicBackpacks)";
             int index = clone.blendShapeCount;
             foreach (var frame in built.Shape.Frames)
@@ -162,6 +185,7 @@ namespace DynamicBackpacks.Game
             if (entry.Clone != null) Retire(entry.Clone);
             entry.Clone = clone;
             entry.ShapeIndex = index;
+            _shapes[clone] = built.Shape;
             entry.Generation = entry.BuildGeneration;
             entry.Failure = null;
             entry.Summary = built.Shape.Summary;
@@ -180,6 +204,22 @@ namespace DynamicBackpacks.Game
             if (clone == null || !_users.TryGetValue(clone, out int n)) return;
             if (n <= 1) _users.Remove(clone);
             else _users[clone] = n - 1;
+        }
+
+        /// <summary>The shape a copy carries, for things that must follow the bag's surface.</summary>
+        internal bool TryGetShape(Mesh clone, out EmptyShape shape)
+        {
+            shape = null;
+            return clone != null && _shapes.TryGetValue(clone, out shape);
+        }
+
+        /// <summary>The index of our blend shape on a copy, or -1.</summary>
+        internal int ShapeIndexOf(Mesh clone)
+        {
+            if (clone == null) return -1;
+            foreach (var entry in _entries.Values)
+                if (entry.Clone == clone) return entry.ShapeIndex;
+            return clone.GetBlendShapeIndex(ShapeName);
         }
 
         internal bool IsOurs(Mesh mesh)
@@ -201,16 +241,22 @@ namespace DynamicBackpacks.Game
             for (int i = _retired.Count - 1; i >= 0; i--)
             {
                 if (_users.ContainsKey(_retired[i])) continue;
+                _shapes.Remove(_retired[i]);
                 if (_retired[i] != null) Object.Destroy(_retired[i]);
                 _retired.RemoveAt(i);
             }
             List<Mesh> gone = null;
             foreach (var pair in _entries)
             {
-                if (pair.Key != null || pair.Value.Build != null) continue;
+                if (pair.Key != null || pair.Value.Build != null || pair.Value.Readback != null) continue;
+                if (pair.Value.Readable != null) Object.Destroy(pair.Value.Readable);
                 var clone = pair.Value.Clone;
                 if (clone != null && _users.ContainsKey(clone)) continue;
-                if (clone != null) Object.Destroy(clone);
+                if (clone != null)
+                {
+                    _shapes.Remove(clone);
+                    Object.Destroy(clone);
+                }
                 (gone ?? (gone = new List<Mesh>())).Add(pair.Key);
             }
             if (gone != null)
@@ -220,11 +266,15 @@ namespace DynamicBackpacks.Game
         public void Dispose()
         {
             foreach (var entry in _entries.Values)
+            {
                 if (entry.Clone != null) Object.Destroy(entry.Clone);
+                if (entry.Readable != null) Object.Destroy(entry.Readable);
+            }
             foreach (var clone in _retired)
                 if (clone != null) Object.Destroy(clone);
             _entries.Clear();
             _retired.Clear();
+            _shapes.Clear();
             _users.Clear();
         }
 

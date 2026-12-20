@@ -53,6 +53,10 @@ namespace DynamicBackpacks.Game
 
         internal IEnumerable<WornPack> Worn => _worn.Values;
         internal int MeshCount => _meshes.Count;
+        internal DeformedMeshes Meshes => _meshes;
+
+        /// <summary>Extra lines for the verbose heartbeat (compatibility modules add theirs).</summary>
+        internal event Action<Action<string>> Reporting;
 
         internal PackState StateOf(CompoundItem pack) => pack != null && _packs.TryGetValue(pack, out var s) ? s : null;
 
@@ -184,6 +188,7 @@ namespace DynamicBackpacks.Game
             _ticks = 0;
             foreach (var worn in _worn.Values)
                 Plugin.Verbose($"  {worn}: {worn.State}, emptiness {worn.Current:0.00} -> {worn.Target:0.00}");
+            Reporting?.Invoke(Plugin.Verbose);
         }
 
         /// <summary>Everything back to vanilla, e.g. when the mod is switched off in F12.</summary>

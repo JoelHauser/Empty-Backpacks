@@ -53,7 +53,83 @@ namespace DynamicBackpacks.Core
         /// Measures the frame. False, with the reason, when the mesh has no usable spine or bag;
         /// the caller then leaves the pack vanilla.
         /// </summary>
-        public static bool TryMeasure(MeshInput mesh, float[] flex, out PackFrame frame, out string why)
+        public static bool TryMeasure(MeshInput mesh, float[] flex, out PackFrame frame, out string why) =>
+            TryMeasure(mesh, flex, null, out frame, out why);
+
+        /// <summary>Torso bones: a pack without a Backpack bone hangs its bag from these.</summary>
+        private static readonly string[] Torso = { "HumanPelvis", "HumanSpine1", "HumanSpine2", "HumanSpine3", "HumanRibcage", "HumanBackpack" };
+
+        /// <summary>Where the wearer's back is, behind the spine line (vanilla back panels sit at 5-7 cm).</summary>
+        public const float BackSurface = 0.04f;
+
+        /// <summary>Where the wearer's side is, from the spine line, for bags hung at the side.</summary>
+        public const float SideSurface = 0.12f;
+
+        /// <summary>
+        /// Measures any worn pack and says which of its vertices are bag (<paramref name="flex"/>,
+        /// 0 to 1).
+        /// <list type="bullet">
+        /// <item>Vanilla packs carry the bag on a Backpack bone and the harness on the spine:
+        /// flex is the Backpack bone weight.</item>
+        /// <item>Many modded packs (WTT-CAG and others) skin everything to the spine. Then the bag
+        /// is what lies behind the wearer's back: flex is the torso weight, and the field never
+        /// moves anything in front of the back panel, so straps stay put by construction. A bag
+        /// hung at the side (sling) is squeezed toward the body instead of toward the back.</item>
+        /// </list>
+        /// </summary>
+        public static bool TryMeasureAny(MeshInput mesh, out PackFrame frame, out float[] flex, out string mode, out string why)
+        {
+            frame = null;
+            mode = null;
+            int bagBone = mesh.FindBone("HumanBackpack");
+            flex = mesh.WeightOf(bagBone);
+            int onBag = 0;
+            foreach (var f in flex) if (f >= BagWeight) onBag++;
+            if (onBag >= 50 && onBag >= mesh.VertexCount / 20)
+            {
+                mode = "Backpack bone";
+                return TryMeasure(mesh, flex, null, out frame, out why);
+            }
+
+            // Geometric: torso weight, and the bag is what lies behind the back.
+            var torso = new float[mesh.VertexCount];
+            foreach (var name in Torso)
+            {
+                var w = mesh.WeightOf(mesh.FindBone(name));
+                for (int v = 0; v < torso.Length; v++) torso[v] += w[v];
+            }
+            if (!TryMeasure(mesh, torso, null, out var rough, out why)) return false;
+            var mask = new float[torso.Length];
+            var centre = V3.Zero;
+            int n = 0;
+            for (int v = 0; v < torso.Length; v++)
+            {
+                if (torso[v] < BagWeight || rough.ToFrame(mesh.Positions[v]).Z <= BackSurface) continue;
+                centre += mesh.Positions[v];
+                n++;
+            }
+            if (n < 50)
+            {
+                why = "nothing behind the wearer's back";
+                return false;
+            }
+            centre /= n;
+            // A sling or side bag: its centre is well off the back direction. Squeeze toward the body.
+            var off = centre - rough.Origin;
+            var toBag = (off - rough.Up * V3.Dot(off, rough.Up)).Normalized;
+            bool side = V3.Dot(toBag, rough.Back) < (float)Math.Cos(35.0 * Math.PI / 180.0);
+            var back = side ? toBag : rough.Back;
+            float surface = side ? SideSurface : BackSurface;
+            var axes = new PackFrame { Origin = rough.Origin, Up = rough.Up, Back = back, Right = V3.Cross(rough.Up, back).Normalized };
+            for (int v = 0; v < torso.Length; v++)
+                mask[v] = torso[v] >= BagWeight && axes.ToFrame(mesh.Positions[v]).Z > surface ? 1f : 0f;
+            mode = side ? "torso, side bag" : "torso";
+            flex = torso;
+            for (int v = 0; v < flex.Length; v++) if (flex[v] > 1f) flex[v] = 1f;
+            return TryMeasure(mesh, mask, back, out frame, out why);
+        }
+
+        private static bool TryMeasure(MeshInput mesh, float[] flex, V3? forcedBack, out PackFrame frame, out string why)
         {
             frame = null;
             int low = -1, high = -1;
@@ -104,7 +180,8 @@ namespace DynamicBackpacks.Core
             }
             V3 back = toBag;
             int left = mesh.FindBone("HumanLCollarbone"), rightBone = mesh.FindBone("HumanRCollarbone");
-            if (left >= 0 && rightBone >= 0)
+            if (forcedBack.HasValue) back = forcedBack.Value;
+            else if (left >= 0 && rightBone >= 0)
             {
                 var across = mesh.BindPosition(rightBone) - mesh.BindPosition(left);
                 across = (across - up * V3.Dot(across, up)).Normalized;

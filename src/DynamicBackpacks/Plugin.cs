@@ -20,7 +20,7 @@ namespace DynamicBackpacks
     {
         public const string PluginGuid = "com.mybutthasarash.dynamicbackpacks";
         public const string PluginName = "Dynamic Backpacks";
-        public const string PluginVersion = "0.3.4";
+        public const string PluginVersion = "0.3.5";
 
         internal static ManualLogSource Log;
         internal static PackTracker Tracker;
@@ -59,9 +59,12 @@ namespace DynamicBackpacks
 
         private void LateUpdate()
         {
+            try { DemoKey(); }
+            catch (Exception e) { Logger.LogError($"Fill demo: {e}"); }
             try { Tracker?.Tick(); }
             catch (Exception e) { Logger.LogError(e); }
-            try { _packCamera?.Update(_settings.PackCameraOn.Value, _settings.PackCameraView.Value, _settings.PackCameraShows.Value, YourPack()); }
+            try { _packCamera?.Update(_settings.PackCameraOn.Value, _settings.PackCameraView.Value, _settings.PackCameraShows.Value,
+                    _settings.PackCameraQuality.Value, _settings.PackCameraLight.Value, YourPack()); }
             catch (Exception e)
             {
                 Logger.LogError($"Pack camera: {e}");
@@ -77,6 +80,26 @@ namespace DynamicBackpacks
         internal static void Verbose(string message)
         {
             if (_settings != null && _settings.Verbose.Value) Log?.LogInfo(message);
+        }
+
+        /// <summary>The fill demo key: starts the demo on your pack, or stops it.</summary>
+        private void DemoKey()
+        {
+            if (Tracker == null || !_settings.DemoKey.Value.IsDown()) return;
+            if (Tracker.Demo.Active)
+            {
+                Tracker.Demo.Stop();
+                Logger.LogInfo("Fill demo off");
+                return;
+            }
+            var pack = YourPack()?.Pack;
+            if (pack == null)
+            {
+                Logger.LogInfo("Fill demo: you are not wearing a pack");
+                return;
+            }
+            Tracker.Demo.Start(pack, Time.unscaledTime);
+            Logger.LogInfo($"Fill demo on: {pack.ShortName.Localized()}");
         }
 
         /// <summary>Your own worn pack, its highest-detail LOD (most vertices).</summary>
@@ -111,7 +134,8 @@ namespace DynamicBackpacks
             GUI.DrawTexture(rect, _packCamera.Texture, ScaleMode.ScaleToFit, false);
             var pack = YourPack();
             var state = pack != null ? Tracker.StateOf(pack.Pack) : null;
-            string line = state != null ? $"<b>Your pack</b>  {state.Fullness:P0} full ({state.Occupied}/{state.Total} cells)" : "<b>Your pack</b>";
+            string line = Tracker.Demo.Active ? $"<b>Fill demo</b>  {Tracker.Demo.Fullness:P0} full (press {_settings.DemoKey.Value} to stop)"
+                : state != null ? $"<b>Your pack</b>  {state.Fullness:P0} full ({state.Occupied}/{state.Total} cells)" : "<b>Your pack</b>";
             GUI.Label(new Rect(rect.x, rect.yMax + 4f, size, 24f), line, _style);
         }
 

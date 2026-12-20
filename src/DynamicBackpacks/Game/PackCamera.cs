@@ -11,6 +11,9 @@ namespace DynamicBackpacks.Game
     /// <summary>Where the debug camera looks at your pack from.</summary>
     public enum PackView { BehindLeft, BehindRight, Side, Behind }
 
+    /// <summary>Pack camera resolution: Normal 512, High 1024, Ultra 2048 (both smoothed down when drawn).</summary>
+    public enum PackCameraQuality { Normal, High, Ultra }
+
     /// <summary>What the pack camera draws.</summary>
     public enum PackCameraShows { PackAndBody, PackOnly }
 
@@ -22,7 +25,9 @@ namespace DynamicBackpacks.Game
     /// </summary>
     internal sealed class PackCamera : IDisposable
     {
-        private const int Size = 512;
+        private PackCameraQuality _quality;
+        private Light _light;
+        private bool _lightOn;
 
         private GameObject _host;
         private Camera _camera;
@@ -43,8 +48,11 @@ namespace DynamicBackpacks.Game
         internal Texture Texture => _texture;
 
         /// <summary>Every LateUpdate: follow your pack, or switch off.</summary>
-        internal void Update(bool on, PackView view, PackCameraShows shows, WornPack yours)
+        internal void Update(bool on, PackView view, PackCameraShows shows, PackCameraQuality quality, bool light, WornPack yours)
         {
+            _lightOn = light;
+            if (_camera != null && quality != _quality) Resize(quality);
+            _quality = quality;
             if (shows != _shows) _refreshShown = 0f;
             _shows = shows;
             var renderer = yours?.Skin != null ? yours.Skin.SkinnedMeshRenderer : null;
@@ -55,7 +63,7 @@ namespace DynamicBackpacks.Game
                 Unpin();
                 return;
             }
-            if (_camera == null) Create();
+            if (_camera == null) Create(quality);
             _target = renderer;
             _body = yours.Body != null ? yours.Body.transform : renderer.transform;
             // The body's renderers change with gear: refresh the list now and then, not every frame.
@@ -69,9 +77,12 @@ namespace DynamicBackpacks.Game
             }
 
             var main = CameraManager.Exist ? CameraManager.Instance.Camera : Camera.main;
+            // Same rendering path as the game's camera, so materials look as they do in game.
+            if (main != null) _camera.renderingPath = main.actualRenderingPath;
             int mask = main != null ? main.cullingMask : ~0;
             foreach (var r in _shown) if (r != null) mask |= 1 << r.gameObject.layer;
             _camera.cullingMask = mask;
+            if (_light != null) _light.cullingMask = mask;
             _camera.clearFlags = CameraClearFlags.SolidColor;
             var centre = renderer.bounds.center;
             Vector3 forward = Flat(_body.forward), right = Flat(_body.right);
@@ -124,13 +135,57 @@ namespace DynamicBackpacks.Game
             return v.sqrMagnitude > 1e-6f ? v.normalized : Vector3.forward;
         }
 
-        private void Create()
+        private static int SizeOf(PackCameraQuality q) => q == PackCameraQuality.Ultra ? 2048 : q == PackCameraQuality.High ? 1024 : 512;
+
+        /// <summary>
+        /// Rendered larger than it is drawn and shrunk through mipmaps (trilinear): smooth edges
+        /// that work with the game's deferred rendering, where hardware anti-aliasing does not.
+        /// </summary>
+        private RenderTexture MakeTexture(PackCameraQuality q)
         {
-            _texture = new RenderTexture(Size, Size, 24) { name = "DynamicBackpacks pack camera" };
+            int size = SizeOf(q);
+            var t = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32)
+            {
+                name = "DynamicBackpacks pack camera",
+                useMipMap = q != PackCameraQuality.Normal,
+                autoGenerateMips = q != PackCameraQuality.Normal,
+                filterMode = q != PackCameraQuality.Normal ? FilterMode.Trilinear : FilterMode.Bilinear,
+                anisoLevel = 4,
+            };
+            t.Create();
+            return t;
+        }
+
+        private void Resize(PackCameraQuality q)
+        {
+            var old = _texture;
+            _texture = MakeTexture(q);
+            _camera.targetTexture = _texture;
+            if (old != null)
+            {
+                old.Release();
+                Object.Destroy(old);
+            }
+        }
+
+        private void Create(PackCameraQuality quality)
+        {
+            _texture = MakeTexture(quality);
             _host = new GameObject("DynamicBackpacks pack camera");
             Object.DontDestroyOnLoad(_host);
             _camera = _host.AddComponent<Camera>();
             _camera.targetTexture = _texture;
+            // A soft fill light riding on the camera, switched on only while this camera draws.
+            var lightHost = new GameObject("DynamicBackpacks pack camera light");
+            lightHost.transform.SetParent(_host.transform, false);
+            lightHost.transform.localPosition = new Vector3(0.4f, 0.5f, 0f);
+            _light = lightHost.AddComponent<Light>();
+            _light.type = LightType.Point;
+            _light.range = 4f;
+            _light.intensity = 0.8f;
+            _light.color = new Color(1f, 0.97f, 0.92f);
+            _light.shadows = LightShadows.None;
+            _light.enabled = false;
             _camera.fieldOfView = 32f;
             _camera.nearClipPlane = 0.05f;
             _camera.farClipPlane = 20f;
@@ -173,6 +228,7 @@ namespace DynamicBackpacks.Game
         private void BeforeDraw(Camera cam)
         {
             if (cam != _camera || _shown == null) return;
+            if (_light != null) _light.enabled = _lightOn;
             if (_wasOff.Length != _shown.Length)
             {
                 _wasOff = new bool[_shown.Length];
@@ -192,7 +248,9 @@ namespace DynamicBackpacks.Game
 
         private void AfterDraw(Camera cam)
         {
-            if (cam != _camera || _shown == null || _wasOff.Length != _shown.Length) return;
+            if (cam != _camera) return;
+            if (_light != null) _light.enabled = false;
+            if (_shown == null || _wasOff.Length != _shown.Length) return;
             for (int i = 0; i < _shown.Length; i++)
             {
                 var r = _shown[i];

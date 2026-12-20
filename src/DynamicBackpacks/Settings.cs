@@ -48,7 +48,11 @@ namespace DynamicBackpacks
         internal readonly ConfigEntry<bool> Overlay;
         internal readonly ConfigEntry<ForcedFullness> Force;
         internal readonly ConfigEntry<bool> Verbose;
+        internal readonly ConfigEntry<KeyboardShortcut> DemoKey;
+        internal readonly ConfigEntry<float> DemoCycle;
         internal readonly ConfigEntry<bool> PackCameraOn;
+        internal readonly ConfigEntry<Game.PackCameraQuality> PackCameraQuality;
+        internal readonly ConfigEntry<bool> PackCameraLight;
         internal readonly ConfigEntry<Game.PackView> PackCameraView;
         internal readonly ConfigEntry<int> PackCameraSize;
         internal readonly ConfigEntry<Game.PackCameraShows> PackCameraShows;
@@ -88,8 +92,12 @@ namespace DynamicBackpacks
             const string debug = "4. Debug";
             Overlay = config.Bind(debug, "Show fullness", false, D("On-screen readout: fullness, cells used, profile and mesh state of your pack.", advanced: true));
             Force = config.Bind(debug, "Force fullness", ForcedFullness.Off, D("Show every pack at this fullness instead of its real one.", advanced: true));
+            DemoKey = config.Bind(debug, "Fill demo key", new KeyboardShortcut(UnityEngine.KeyCode.Home), D("Press to make your pack fill up and empty again in a loop, with a new, different load each time. Press again to stop. Only what is drawn changes, never your real items.", advanced: true));
+            DemoCycle = config.Bind(debug, "Fill demo cycle (s)", 8f, D("Seconds for one empty-full-empty cycle of the fill demo.", new AcceptableValueRange<float>(2f, 30f), advanced: true));
             PackCameraOn = config.Bind(debug, "Pack camera", false, D("A small view of your own pack in the corner of the screen, so you can watch it change as you fill it from the inventory in first person.", advanced: true));
             PackCameraView = config.Bind(debug, "Pack camera view", Game.PackView.BehindLeft, D("Where the pack camera looks from.", advanced: true));
+            PackCameraQuality = config.Bind(debug, "Pack camera quality", Game.PackCameraQuality.High, D("Normal: 512 px. High: 1024 px, smoothed. Ultra: 2048 px, smoothed (heavier).", advanced: true));
+            PackCameraLight = config.Bind(debug, "Pack camera light", true, D("A soft light that only the pack camera sees, so the pack is visible in dark places.", advanced: true));
             PackCameraShows = config.Bind(debug, "Pack camera shows", Game.PackCameraShows.PackAndBody, D("PackAndBody: your pack on your character. PackOnly: just the pack.", advanced: true));
             PackCameraSize = config.Bind(debug, "Pack camera size", 380, D("Size of the pack camera view on screen, in pixels.", new AcceptableValueRange<int>(160, 900), advanced: true));
             Verbose = config.Bind(debug, "Verbose logging", false, D("Log every pack attached, measured and built.", advanced: true));

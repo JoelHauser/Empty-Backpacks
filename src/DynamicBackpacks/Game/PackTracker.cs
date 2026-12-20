@@ -57,6 +57,7 @@ namespace DynamicBackpacks.Game
         private readonly Settings _settings;
         private readonly DeformedMeshes _meshes;
         private readonly DroppedPacks _dropped;
+        internal readonly FillDemo Demo = new FillDemo();
         private readonly Dictionary<Diz.Skinning.AbstractSkin, WornPack> _worn = new Dictionary<Diz.Skinning.AbstractSkin, WornPack>();
         private readonly Dictionary<CompoundItem, PackState> _packs = new Dictionary<CompoundItem, PackState>();
         private readonly List<WornPack> _scratch = new List<WornPack>();
@@ -146,6 +147,7 @@ namespace DynamicBackpacks.Game
             float dt = Time.unscaledDeltaTime;
             _ticks++;
             _meshes.Tick();
+            Demo.Tick(now, _settings.DemoCycle.Value, _settings.MinimumFullness.Value, _settings.Variety.Value);
 
             if (_rebuildAt >= 0f && now >= _rebuildAt)
             {
@@ -217,6 +219,14 @@ namespace DynamicBackpacks.Game
             worn.Prepare(_meshes);
             var state = StateOf(worn.Pack);
             float minimum = _settings.MinimumFullness.Value;
+            if (Demo.Active && ReferenceEquals(worn.Pack, Demo.Pack))
+            {
+                // Debug fill demo: drawn only, continuous, so no easing on top of it.
+                worn.Target = 1f - (minimum + (1f - minimum) * Demo.Fullness);
+                worn.TargetVariety = Demo.Variety;
+                worn.Show(dt, 0f);
+                return;
+            }
             float fullness = _settings.Forced() ?? (state != null ? state.Fullness : 1f);
             float shown = minimum + (1f - minimum) * Mathf.Clamp01(fullness);
             worn.Target = 1f - shown;

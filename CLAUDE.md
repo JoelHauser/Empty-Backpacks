@@ -55,6 +55,16 @@ approach and why.
     back-worn pack has its bag on pelvis -Y) and gets a 13 cm belly surface, so the belt never moves.
   - Offline harness passes.
   - Built. Not installed.
+- **0.3.5** (2026-12-20): fill demo and a sharper pack camera.
+  - Fill demo (`Game/FillDemo`): F12 Debug > Fill demo key (default Home) and cycle length. Your
+    pack cycles empty-full-empty, with a new random load (item sizes and spots on an imaginary 5x7
+    grid) each cycle, fed through `Variety.Weights`. Drawn only; the real items are never touched.
+  - Pack camera quality Normal/High/Ultra (512/1024/2048 px):
+    - supersampled and shrunk through mipmaps (deferred has no MSAA)
+    - uses the main camera's rendering path
+    - optional fill light, enabled only during its own draw
+  - Includes 0.3.4.
+  - Built. Not installed.
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)

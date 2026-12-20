@@ -12,7 +12,7 @@ approach and why.
 - Offline harness passes on 36 mesh variants of 9 packs.
 - **Not installed, never run in game.**
 - Default scope is the Pilgrim only.
-- Local git only: no remote, nothing pushed.
+- Pushed to github.com/JoelHauser/Empty-Backpacks `main` (d3860ab). No release yet.
 
 ## Commands (PowerShell, not Bash)
 

@@ -20,7 +20,7 @@ namespace DynamicBackpacks
     {
         public const string PluginGuid = "com.mybutthasarash.dynamicbackpacks";
         public const string PluginName = "Dynamic Backpacks";
-        public const string PluginVersion = "0.3.1";
+        public const string PluginVersion = "0.3.2";
 
         internal static ManualLogSource Log;
         internal static PackTracker Tracker;
@@ -70,6 +70,9 @@ namespace DynamicBackpacks
         }
 
         private void OnDestroy() => _teardown.Run(Logger);
+
+        /// <summary>Read by the reload patch on every LoadItem: a plain static, no settings lookup on the hot path.</summary>
+        internal static bool SkipPackReloads => _settings != null && _settings.Enabled.Value && _settings.NoReloadBlink.Value;
 
         internal static void Verbose(string message)
         {

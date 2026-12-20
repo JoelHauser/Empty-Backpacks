@@ -26,7 +26,17 @@ approach and why.
   - **Grey clothing in the pack camera.** First person never draws your own sleeves and torso, so
     texture streaming keeps their smallest mip. While the camera is on it pins those textures to mip 0.
     This cause is a hypothesis.
-  - Built. Not installed, not run in game.
+  - Installed in H:\SPT4.1.X FIKA 2026-12-20 (deff737e = zip). Not run in game.
+- **0.3.2** (2026-12-20):
+  - The blink is VANILLA (Joel saw it with the mod disabled). On every contents change, SlotView
+    reloads the pack model and the swap shows, for you and for co-op players watching you.
+  - Game/ReloadPatches: skip `SlotView.CreateItemAsync` when the backpack slot already shows a
+    model of that same item. It is patched there because `LoadItem` is one line Mono may inline.
+    F12 General > No pack blink (default on).
+  - The heartbeat counts skipped rebuilds.
+  - Grey arm: Joel sees it in "third person", not first. Which view, and whether it happens with
+    the mod off, is not yet known.
+  - Built. Not installed (game was running).
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)

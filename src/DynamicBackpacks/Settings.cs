@@ -33,6 +33,7 @@ namespace DynamicBackpacks
         internal readonly ConfigEntry<bool> PreviewPacks;
         internal readonly ConfigEntry<bool> DroppedPacks;
         internal readonly ConfigEntry<PackScope> Scope;
+        internal readonly ConfigEntry<bool> NoReloadBlink;
 
         internal readonly ConfigEntry<float> Strength;
         internal readonly ConfigEntry<float> EmptyDepth;
@@ -66,6 +67,7 @@ namespace DynamicBackpacks
             BotPacks = config.Bind(general, "Bot backpacks", true, D("Packs on bots, other players and bodies."));
             PreviewPacks = config.Bind(general, "Inventory preview", true, D("The character model on the inventory and gear screens."));
             DroppedPacks = config.Bind(general, "Dropped and world packs", true, D("Packs lying on the ground, dropped or spawned as loot, look as full as they are."));
+            NoReloadBlink = config.Bind(general, "No pack blink", true, D("The game rebuilds a worn pack's model every time an item goes in or out, which makes the pack blink (vanilla). On: the model is kept and just changes shape. Turn off only if another mod needs the rebuild."));
             Scope = config.Bind(general, "Packs", PackScope.AllPacks,
                 D("AllPacks: every pack, vanilla and modded. PilgrimOnly: only the Pilgrim, the pack the look was first tuned on."));
 

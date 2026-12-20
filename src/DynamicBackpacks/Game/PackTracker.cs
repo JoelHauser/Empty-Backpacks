@@ -241,6 +241,7 @@ namespace DynamicBackpacks.Game
             foreach (var d in _dropped.All)
                 Plugin.Verbose($"  Dropped {d.Pack?.StringTemplateId} ({d.Originals[0]?.name}): {d.State}");
             Reporting?.Invoke(Plugin.Verbose);
+            Plugin.Verbose($"  Pack model rebuilds skipped (no blink): {ReloadGuard.Skipped}");
         }
 
         /// <summary>Everything back to vanilla, e.g. when the mod is switched off in F12.</summary>

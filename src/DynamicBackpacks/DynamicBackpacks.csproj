@@ -9,7 +9,7 @@
     <Nullable>disable</Nullable>
 
     <!-- Must match DynamicBackpacksPlugin.PluginVersion. -->
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
 
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

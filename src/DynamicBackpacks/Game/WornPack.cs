@@ -42,7 +42,15 @@ namespace DynamicBackpacks.Game
         internal float Current;
         internal float Target;
         internal bool Snap = true;
-        internal string State = "waiting";
+        internal string State { get; private set; } = "waiting";
+
+        /// <summary>Sets the state; logged (verbose) only when it changes.</summary>
+        internal void SetState(string state)
+        {
+            if (state == State) return;
+            State = state;
+            Plugin.Verbose($"{this}: {state}");
+        }
 
         internal WornPack(BackpackSkin skin, PlayerBody body, Wearer wearer)
         {
@@ -98,13 +106,13 @@ namespace DynamicBackpacks.Game
             }
             if (failed != null)
             {
-                State = "vanilla: " + failed;
+                SetState("vanilla: " + failed);
                 if (_applied) Restore(meshes);
                 return;
             }
             if (!ready)
             {
-                if (!_applied) State = "building";
+                if (!_applied) SetState("building");
                 return;
             }
             if (changed || !_applied) Apply();
@@ -134,12 +142,12 @@ namespace DynamicBackpacks.Game
             else if (shown != null && !_shapeOf.ContainsKey(shown))
             {
                 // Something else put its own mesh here: leave it alone.
-                State = "vanilla: renderer shows a mesh that is not one of this pack's";
+                SetState("vanilla: renderer shows a mesh that is not one of this pack's");
                 return;
             }
             _applied = true;
             _shownMesh = null;
-            State = "deformable";
+            SetState("deformable");
         }
 
         /// <summary>Puts the vanilla meshes back. Safe to call more than once.</summary>

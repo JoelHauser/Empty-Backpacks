@@ -25,6 +25,10 @@ namespace DynamicBackpacks.Game
             internal float Fullness;
             internal float DirtySince = -1f;
             internal int Users;
+            /// <summary>Emptiness last on show, so a re-dressed model carries on instead of snapping.</summary>
+            internal float Shown = -1f;
+            /// <summary>When the last model of this pack went away (kept a while: the game re-dresses on every move).</summary>
+            internal float UnusedSince = -1f;
         }
 
         /// <summary>The Pilgrim, the pack the first version is tuned on.</summary>
@@ -37,6 +41,8 @@ namespace DynamicBackpacks.Game
         private readonly List<WornPack> _scratch = new List<WornPack>();
         private float _nextResolve;
         private float _rebuildAt = -1f;
+        private float _nextHeartbeat;
+        private int _ticks;
 
         internal PackTracker(Settings settings)
         {
@@ -65,6 +71,12 @@ namespace DynamicBackpacks.Game
             var worn = new WornPack(skin, body, WearerOf(body));
             _worn[skin] = worn;
             Bind(worn, worn.ResolvePack());
+            var state = StateOf(worn.Pack);
+            if (state != null && state.Shown >= 0f)
+            {
+                worn.Current = state.Shown;
+                worn.Snap = false;
+            }
             Plugin.Verbose($"Attached {worn}");
         }
 
@@ -90,6 +102,7 @@ namespace DynamicBackpacks.Game
         {
             float now = Time.unscaledTime;
             float dt = Time.unscaledDeltaTime;
+            _ticks++;
             _meshes.Tick();
 
             if (_rebuildAt >= 0f && now >= _rebuildAt)
@@ -100,7 +113,11 @@ namespace DynamicBackpacks.Game
 
             // Models get reused for another pack item (bot pools): re-read the slot now and then.
             bool resolve = now >= _nextResolve;
-            if (resolve) _nextResolve = now + 1f;
+            if (resolve)
+            {
+                _nextResolve = now + 1f;
+                Prune(now);
+            }
 
             foreach (var pair in _packs)
             {
@@ -111,6 +128,8 @@ namespace DynamicBackpacks.Game
             float? forced = _settings.Forced();
             float minimum = _settings.MinimumFullness.Value;
             float transition = _settings.Transition.Value;
+
+            if (_settings.Verbose.Value) Heartbeat(now);
 
             _scratch.Clear();
             _scratch.AddRange(_worn.Values);
@@ -130,10 +149,11 @@ namespace DynamicBackpacks.Game
                         var pack = worn.ResolvePack();
                         if (pack != worn.Pack) Bind(worn, pack);
                     }
-                    if (!Wanted(worn))
+                    string off = WhyOff(worn);
+                    if (off != null)
                     {
                         if (worn.Applied) worn.Restore(_meshes);
-                        worn.State = "off for this pack";
+                        worn.SetState("off: " + off);
                         continue;
                     }
                     worn.Prepare(_meshes);
@@ -142,6 +162,7 @@ namespace DynamicBackpacks.Game
                     float shown = minimum + (1f - minimum) * Mathf.Clamp01(fullness);
                     worn.Target = 1f - shown;
                     worn.Show(dt, transition);
+                    if (state != null && worn.Applied) state.Shown = worn.Current;
                 }
                 catch (Exception e)
                 {
@@ -152,6 +173,17 @@ namespace DynamicBackpacks.Game
                     Bind(worn, null);
                 }
             }
+        }
+
+        /// <summary>Verbose only: proof the update runs, and what every pack is doing.</summary>
+        private void Heartbeat(float now)
+        {
+            if (now < _nextHeartbeat) return;
+            _nextHeartbeat = now + 5f;
+            Plugin.Verbose($"Update running ({_ticks} frames in 5 s): {_worn.Count} pack models, {_packs.Count} packs, {_meshes.Count} meshes");
+            _ticks = 0;
+            foreach (var worn in _worn.Values)
+                Plugin.Verbose($"  {worn}: {worn.State}, emptiness {worn.Current:0.00} -> {worn.Target:0.00}");
         }
 
         /// <summary>Everything back to vanilla, e.g. when the mod is switched off in F12.</summary>
@@ -178,21 +210,34 @@ namespace DynamicBackpacks.Game
 
         private void OnShapeChanged() => _rebuildAt = Time.unscaledTime + 0.5f;
 
-        private bool Wanted(WornPack worn)
+        /// <summary>Null when the pack should change shape, else why not.</summary>
+        private string WhyOff(WornPack worn)
         {
-            if (!_settings.Enabled.Value || worn.Pack == null) return false;
+            if (!_settings.Enabled.Value) return "mod disabled";
+            if (worn.Pack == null) return "no pack item in the slot";
             switch (worn.Wearer)
             {
-                case Wearer.You: if (!_settings.YourPack.Value) return false; break;
-                case Wearer.Bot: if (!_settings.BotPacks.Value) return false; break;
-                case Wearer.Preview: if (!_settings.PreviewPacks.Value) return false; break;
+                case Wearer.You: if (!_settings.YourPack.Value) return "Your backpack is off"; break;
+                case Wearer.Bot: if (!_settings.BotPacks.Value) return "Bot backpacks is off"; break;
+                case Wearer.Preview: if (!_settings.PreviewPacks.Value) return "Inventory preview is off"; break;
             }
-            return _settings.Scope.Value == PackScope.AllPacks || worn.Pack.StringTemplateId == PilgrimTemplate;
+            if (_settings.Scope.Value != PackScope.AllPacks && worn.Pack.StringTemplateId != PilgrimTemplate) return "not a Pilgrim (Packs = PilgrimOnly)";
+            return null;
+        }
+
+        private void Prune(float now)
+        {
+            List<CompoundItem> gone = null;
+            foreach (var pair in _packs)
+                if (pair.Value.Users <= 0 && pair.Value.UnusedSince >= 0f && now - pair.Value.UnusedSince > 30f)
+                    (gone ?? (gone = new List<CompoundItem>())).Add(pair.Key);
+            if (gone != null)
+                foreach (var pack in gone) _packs.Remove(pack);
         }
 
         private void Bind(WornPack worn, CompoundItem pack)
         {
-            if (worn.Pack != null && _packs.TryGetValue(worn.Pack, out var old) && --old.Users <= 0) _packs.Remove(worn.Pack);
+            if (worn.Pack != null && _packs.TryGetValue(worn.Pack, out var old) && --old.Users <= 0) old.UnusedSince = Time.unscaledTime;
             worn.Pack = pack;
             worn.Snap = true;
             if (pack == null) return;
@@ -201,7 +246,9 @@ namespace DynamicBackpacks.Game
                 _packs[pack] = state = new PackState();
                 Measure(pack, state);
             }
+            else if (state.Users <= 0) Measure(pack, state);
             state.Users++;
+            state.UnusedSince = -1f;
         }
 
         private void Measure(CompoundItem pack, PackState state)

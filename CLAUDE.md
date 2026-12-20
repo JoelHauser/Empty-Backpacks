@@ -10,7 +10,7 @@ approach and why.
 0.1.0 (2026-12-20): Phase 1 proof of concept.
 - Builds against H:\SPT4.1.X with no warnings. The zip in `dist\` holds the DLL only.
 - Offline harness passes on 36 mesh variants of 9 packs.
-- **Not installed, never run in game.**
+- **Installed in H:\SPT4.1.X FIKA 2026-12-20 (DLL 72094148 = the zip). Never run in game.**
 - Default scope is the Pilgrim only.
 - Pushed to github.com/JoelHauser/Empty-Backpacks `main` (d3860ab). No release yet.
 

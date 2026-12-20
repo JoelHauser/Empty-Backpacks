@@ -45,6 +45,8 @@ namespace DynamicBackpacks.Game
             internal int Users;
             /// <summary>Emptiness last on show, so a re-dressed model carries on instead of snapping.</summary>
             internal float Shown = -1f;
+            /// <summary>Variety weights last on show, carried to the next model like <see cref="Shown"/>.</summary>
+            internal readonly float[] ShownVariety = new float[Core.Variety.Count];
             /// <summary>When the last model of this pack went away (kept a while: the game re-dresses on every move).</summary>
             internal float UnusedSince = -1f;
         }
@@ -108,8 +110,15 @@ namespace DynamicBackpacks.Game
             if (state != null && state.Shown >= 0f)
             {
                 worn.Current = state.Shown;
+                Array.Copy(state.ShownVariety, worn.CurrentVariety, worn.CurrentVariety.Length);
                 worn.Snap = false;
             }
+            // The game reloads the pack model on every contents change (SlotView: item.ChildrenChanged ->
+            // LoadItem) and swaps old for new in one step. Shape the new model right here, before it is
+            // ever drawn, carrying on from the old one's shape: waiting for LateUpdate let it show one
+            // frame as the full vanilla mesh, which looked like the pack blinking.
+            try { UpdateWorn(worn, 0f, resolve: false); }
+            catch (Exception e) { Plugin.Log.LogError($"{worn}: {e}"); }
             Plugin.Verbose($"Attached {worn}");
         }
 
@@ -159,9 +168,6 @@ namespace DynamicBackpacks.Game
                 if (state.DirtySince >= 0f && now - state.DirtySince >= _settings.UpdateDelay.Value) Measure(pair.Key, state);
             }
 
-            float? forced = _settings.Forced();
-            float minimum = _settings.MinimumFullness.Value;
-            float transition = _settings.Transition.Value;
 
             _dropped.Tick(DroppedState, _settings.Enabled.Value && _settings.DroppedPacks.Value);
 
@@ -180,26 +186,7 @@ namespace DynamicBackpacks.Game
                         Bind(worn, null);
                         continue;
                     }
-                    if (resolve)
-                    {
-                        var pack = worn.ResolvePack();
-                        if (pack != worn.Pack) Bind(worn, pack);
-                    }
-                    string off = WhyOff(worn);
-                    if (off != null)
-                    {
-                        if (worn.Applied) worn.Restore(_meshes);
-                        worn.SetState("off: " + off);
-                        continue;
-                    }
-                    worn.Prepare(_meshes);
-                    var state = StateOf(worn.Pack);
-                    float fullness = forced ?? (state != null ? state.Fullness : 1f);
-                    float shown = minimum + (1f - minimum) * Mathf.Clamp01(fullness);
-                    worn.Target = 1f - shown;
-                    if (state != null) worn.TargetVariety = state.VarietyFor(shown, worn.Pack.Id, _settings.Variety.Value);
-                    worn.Show(dt, transition);
-                    if (state != null && worn.Applied) state.Shown = worn.Current;
+                    UpdateWorn(worn, dt, resolve);
                 }
                 catch (Exception e)
                 {
@@ -209,6 +196,36 @@ namespace DynamicBackpacks.Game
                     try { worn.Restore(_meshes); } catch { }
                     Bind(worn, null);
                 }
+            }
+        }
+
+        /// <summary>One pack model: what it should show, and easing toward it by <paramref name="dt"/>.</summary>
+        private void UpdateWorn(WornPack worn, float dt, bool resolve)
+        {
+            if (resolve)
+            {
+                var pack = worn.ResolvePack();
+                if (pack != worn.Pack) Bind(worn, pack);
+            }
+            string off = WhyOff(worn);
+            if (off != null)
+            {
+                if (worn.Applied) worn.Restore(_meshes);
+                worn.SetState("off: " + off);
+                return;
+            }
+            worn.Prepare(_meshes);
+            var state = StateOf(worn.Pack);
+            float minimum = _settings.MinimumFullness.Value;
+            float fullness = _settings.Forced() ?? (state != null ? state.Fullness : 1f);
+            float shown = minimum + (1f - minimum) * Mathf.Clamp01(fullness);
+            worn.Target = 1f - shown;
+            if (state != null) worn.TargetVariety = state.VarietyFor(shown, worn.Pack.Id, _settings.Variety.Value);
+            worn.Show(dt, _settings.Transition.Value);
+            if (state != null && worn.Applied)
+            {
+                state.Shown = worn.Current;
+                Array.Copy(worn.CurrentVariety, state.ShownVariety, state.ShownVariety.Length);
             }
         }
 

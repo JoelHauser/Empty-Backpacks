@@ -17,7 +17,16 @@ approach and why.
 - **0.3.0** (2026-12-20): dropped and world-spawned packs (UV line-up with the worn model, baked
   shared meshes, face-down shift) and the debug pack camera.
   - Offline worn and dropped tests pass.
-  - Built. Not installed (0.2.0 is in both installs), not run in game.
+  - Installed in H:\SPT4.1.X FIKA 2026-12-20 (57a1551e = zip); H:\SPT4.1.X still has 0.2.0. Not run in game.
+- **0.3.1** (2026-12-20), from Joel's 0.3.0 run:
+  - **Pack blink on every item move.** The game reloads the pack model on every contents change
+    (SlotView: `item.ChildrenChanged` -> `LoadItem`, an atomic old-to-new swap). We shaped the new
+    model only in LateUpdate, so it showed a frame as the full vanilla mesh. Now it is shaped inside
+    `BackpackSkin.Init`, carrying the old model's emptiness and variety, then eases to the new state.
+  - **Grey clothing in the pack camera.** First person never draws your own sleeves and torso, so
+    texture streaming keeps their smallest mip. While the camera is on it pins those textures to mip 0.
+    This cause is a hypothesis.
+  - Built. Not installed, not run in game.
 - Read the "Added in 0.2.0" and "Added in 0.3.0" sections of docs/ARCHITECTURE.md.
 
 ## Commands (PowerShell, not Bash)

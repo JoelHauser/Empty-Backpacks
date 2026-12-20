@@ -30,6 +30,7 @@ namespace DynamicBackpacks.Game
         private Transform _body;
         private PlayerBody _shownFor;
         private float _refreshShown;
+        private readonly System.Collections.Generic.HashSet<Texture2D> _pinned = new System.Collections.Generic.HashSet<Texture2D>();
 
         internal bool Showing => _camera != null && _camera.enabled && _target != null;
         internal Texture Texture => _texture;
@@ -42,6 +43,7 @@ namespace DynamicBackpacks.Game
             {
                 if (_camera != null) _camera.enabled = false;
                 _target = null;
+                Unpin();
                 return;
             }
             if (_camera == null) Create();
@@ -53,6 +55,7 @@ namespace DynamicBackpacks.Game
                 _shownFor = yours.Body;
                 _refreshShown = Time.unscaledTime + 1f;
                 _shown = yours.Body != null ? yours.Body.GetComponentsInChildren<Renderer>(false) : new[] { (Renderer)renderer };
+                Pin(_shown);
             }
 
             var main = CameraManager.Exist ? CameraManager.Instance.Camera : Camera.main;
@@ -73,6 +76,36 @@ namespace DynamicBackpacks.Game
             _camera.transform.position = centre + from + Vector3.up * 0.25f;
             _camera.transform.LookAt(centre);
             _camera.enabled = true;
+        }
+
+        /// <summary>
+        /// In first person the game never draws your own sleeves and torso, so texture streaming
+        /// keeps only their smallest mip, which averages to grey. While the camera is on, ask for
+        /// full resolution; <see cref="Unpin"/> hands the choice back to the streamer.
+        /// </summary>
+        private void Pin(Renderer[] renderers)
+        {
+            var ids = new System.Collections.Generic.List<int>();
+            foreach (var r in renderers)
+            {
+                if (r == null) continue;
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null) continue;
+                    ids.Clear();
+                    m.GetTexturePropertyNameIDs(ids);
+                    foreach (int id in ids)
+                        if (m.GetTexture(id) is Texture2D t && t.streamingMipmaps && _pinned.Add(t))
+                            t.requestedMipmapLevel = 0;
+                }
+            }
+        }
+
+        private void Unpin()
+        {
+            foreach (var t in _pinned)
+                if (t != null) t.ClearRequestedMipmapLevel();
+            _pinned.Clear();
         }
 
         private static Vector3 Flat(Vector3 v)
@@ -134,6 +167,7 @@ namespace DynamicBackpacks.Game
 
         public void Dispose()
         {
+            Unpin();
             Camera.onPreCull -= BeforeDraw;
             Camera.onPostRender -= AfterDraw;
             if (_host != null) Object.Destroy(_host);

@@ -27,6 +27,10 @@ What differs from 4.1, and why:
 - **`AsyncGPUReadback` is stripped from 1.3.5** (always throws). `GpuMeshCopy` reads synchronously with
   `GraphicsBuffer.GetData`, one buffer per frame. icallcheck lists its icall as unresolved, which may be a
   false alarm. If it is real, unreadable modded packs log "stays vanilla".
+- **GPU read-back is OFF (`GpuMeshCopy.Usable`), 2026-12-23.** First run in 5PT: 3 crashes at the raid's character screen, all
+  `GraphicsBuffer.get_count` <- `GpuMeshCopy.Step` (access violation, uncatchable). `GetData`'s icall is also missing (icallcheck), so it
+  could never have worked. Packs without a CPU copy log "stays vanilla". Which pack triggered it is not known: look for that line.
+  Fixed build c122ef40: NOT installed, unrun.
 - **Settled bot packs** are looked at every 8th frame; everything else every frame.
 - UnityPy 1.25.3 can't parse the 1.3.5 bundles, so `scripts\test-offline.ps1` only works on 4.1 meshes.
 

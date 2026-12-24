@@ -26,6 +26,12 @@ namespace DynamicBackpacks.Game
             internal byte[] Bytes;
         }
 
+        /// <summary>
+        /// Off on EFT 1.3.5: GraphicsBuffer.count on a mesh's buffer is an access violation in Step, which ends the game
+        /// (no catch can stop it; 3 crashes at the raid's character screen, 2026-12-23). These packs keep their vanilla shape.
+        /// </summary>
+        private static readonly bool Usable = false;
+
         private readonly Mesh _source;
         private readonly Read[] _reads;     // the vertex streams, then the index buffer
 
@@ -34,6 +40,12 @@ namespace DynamicBackpacks.Game
         internal GpuMeshCopy(Mesh source)
         {
             _source = source;
+            if (!Usable)
+            {
+                _reads = Array.Empty<Read>();
+                Failure = "it ships without a readable copy, and reading it from the graphics card crashes this game version";
+                return;
+            }
             int streams = source.vertexBufferCount;
             _reads = new Read[streams + 1];
             try

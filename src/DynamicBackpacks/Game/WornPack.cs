@@ -148,7 +148,7 @@ namespace DynamicBackpacks.Game
             bool changed = false;
             foreach (var source in _variants)
             {
-                var state = meshes.Get(source, _boneNames, out var clone, out int index, out var variations, out var info);
+                var state = meshes.Get(source, Pack, _boneNames, out var clone, out int index, out var variations, out var info);
                 if (state == DeformedMeshes.State.Failed && clone == null)
                 {
                     failed = info;

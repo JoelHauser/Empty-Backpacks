@@ -35,8 +35,9 @@ namespace DynamicBackpacks.Game
             internal Mesh WornSource;
             internal string[] BoneNames;
             internal Mesh[] Sources;                       // dropped meshes (renderers), lod0 first
-            internal readonly Dictionary<IntPtr, Mesh> Readable = new Dictionary<IntPtr, Mesh>();   // GPU copies we own
-            internal readonly List<GpuMeshCopy> Reading = new List<GpuMeshCopy>();
+            internal readonly Dictionary<IntPtr, Mesh> Readable = new Dictionary<IntPtr, Mesh>();   // rebuilt from the bundle, ours
+            internal CompoundItem Pack;                    // names the bundle; dropped once the meshes are read
+            internal readonly List<MeshRead> Reading = new List<MeshRead>();
             internal readonly List<Mesh> ReadingFor = new List<Mesh>();
             internal Task<Built> Build;
             internal Mesh[] BuildFor;                      // the meshes Build's shapes belong to, in order
@@ -138,7 +139,7 @@ namespace DynamicBackpacks.Game
                 Keys = new string[filters.Count],
                 Space = dress.LootPrefab.transform,
             };
-            d.Kind = KindFor(dress, d.Originals);
+            d.Kind = KindFor(dress, d.Originals, pack);
             // While baked copies are on show nothing the game can see refers to the vanilla meshes.
             foreach (var m in d.Originals) MeshPins.Add(m);
             _dropped.Add(d);
@@ -153,10 +154,10 @@ namespace DynamicBackpacks.Game
                 if (_dropped[i].Loot.Pointer == loot.Pointer) Remove(i);
         }
 
-        private Kind KindFor(DressItem dress, Mesh[] sources)
+        private Kind KindFor(DressItem dress, Mesh[] sources, CompoundItem pack)
         {
             if (_kinds.TryGetValue(sources[0].Pointer, out var kind)) return kind;
-            kind = new Kind { Sources = sources };
+            kind = new Kind { Sources = sources, Pack = pack };
             _kinds[sources[0].Pointer] = kind;
             // The worn model: the LOD with the most vertices; a BackpackSkin's vanilla "Body" mesh, or a
             // plain skin's own mesh (Sanitar medbag, belt bag).
@@ -442,7 +443,7 @@ namespace DynamicBackpacks.Game
                 if (kind.Failure != null) Plugin.Verbose($"Dropped model {kind.Sources[0].name}: {kind.Failure}");
                 return;
             }
-            // Meshes without a CPU copy are read back from the graphics card first.
+            // Meshes without a CPU copy (every vanilla pack) are read from the bundle first.
             for (int i = kind.Reading.Count - 1; i >= 0; i--)
             {
                 var read = kind.Reading[i];
@@ -453,7 +454,7 @@ namespace DynamicBackpacks.Game
                     kind.Failure = why;
                     return;
                 }
-                kind.Readable[kind.ReadingFor[i].Pointer] = MeshPins.Keep(copy);
+                kind.Readable[kind.ReadingFor[i].Pointer] = copy;
                 kind.Reading.RemoveAt(i);
                 kind.ReadingFor.RemoveAt(i);
             }
@@ -461,10 +462,11 @@ namespace DynamicBackpacks.Game
             foreach (var m in needed)
                 if (m != null && !m.isReadable && !kind.Readable.ContainsKey(m.Pointer) && !kind.ReadingFor.Exists(x => x.Pointer == m.Pointer))
                 {
-                    kind.Reading.Add(new GpuMeshCopy(m));
+                    kind.Reading.Add(new MeshRead(m, kind.Pack));
                     kind.ReadingFor.Add(m);
                 }
             if (kind.Reading.Count > 0) return;
+            kind.Pack = null;
             Start(kind);
         }
 

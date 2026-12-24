@@ -3,7 +3,9 @@
 # the raw Unity mesh data the deformer sees in game: positions, normals, tangents, triangles,
 # 4 bone indices + weights per vertex, bind poses (row-major) and bone names (from the Skin's
 # _bonePaths, since the bundle leaves the renderer's bones empty until the game binds them).
-import sys, os, ast, struct, UnityPy, numpy as np
+import sys, os, ast, struct
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I leaves it out
+import unity6, UnityPy, numpy as np
 from UnityPy.helpers.MeshHelper import MeshHandler
 bundle, out = sys.argv[1], sys.argv[2]; lods = sys.argv[3] if len(sys.argv) > 3 else 'lod0'
 env = UnityPy.load(bundle); objs = {o.path_id: o for o in env.objects}
@@ -35,17 +37,17 @@ for o in env.objects:
     if '_bonePaths' not in t: continue
     paths = t['_bonePaths'] if isinstance(t['_bonePaths'], list) else ast.literal_eval(t['_bonePaths'])
     bones = [p.split('/')[-1] for p in paths]
+    if t['_skinnedMeshRenderer']['m_PathID'] not in objs: continue
     smr = objs[t['_skinnedMeshRenderer']['m_PathID']].read()
-    base = smr.m_Mesh.read().m_Name
-    if lods == 'lod0' and 'lod0' not in base.lower(): continue
-    # The BackpackSkin on the same GameObject holds the four variants.
-    variants = [smr.m_Mesh]
+    # The BackpackSkin on the same GameObject holds the four variants. Some renderers (Drawbridge) are empty until worn.
+    variants = [smr.m_Mesh.path_id]
     for o2 in env.objects:
         if o2.type.name != 'MonoBehaviour': continue
         t2 = o2.read_typetree()
         if isinstance(t2.get('Data'), dict) and 'ArmorVest' in t2['Data'] and t2['Skin']['m_PathID'] == o.path_id:
-            variants = [t2['Data'][k] for k in ('Body', 'Armor', 'Vest', 'ArmorVest')]
-    for v in variants:
-        pid = v['m_PathID'] if isinstance(v, dict) else v.path_id
-        if pid in seen or pid not in objs: continue
+            variants = [t2['Data'][k]['m_PathID'] for k in ('Body', 'Armor', 'Vest', 'ArmorVest')]
+    variants = [v for v in variants if v in objs]
+    if not variants or (lods == 'lod0' and 'lod0' not in objs[variants[0]].read().m_Name.lower()): continue
+    for pid in variants:
+        if pid in seen: continue
         seen.add(pid); write(objs[pid].read(), bones)

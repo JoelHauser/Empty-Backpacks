@@ -15,6 +15,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args[0] == "--dropped") return Dropped(args[1], args[2], args[3]);
+        if (args[0] == "--bundles") return Bundles(args[1], args[2]);
         string outDir = args[args.Length - 1];
         var inDirs = args.Take(args.Length - 1).ToArray();
         Directory.CreateDirectory(outDir);
@@ -74,6 +75,42 @@ internal static class Program
             Write(Path.Combine(outDir, Path.GetFileNameWithoutExtension(path) + ".pdef"), shape);
         }
         Console.WriteLine(_failures == 0 ? "ALL CHECKS PASSED" : $"{_failures} CHECKS FAILED");
+        return _failures;
+    }
+
+    /// <summary>Reads every mesh of every bundle under a folder with the plugin's own reader, for tools/check_reader.py to compare.</summary>
+    private static int Bundles(string root, string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        int meshes = 0;
+        foreach (var path in Directory.GetFiles(root, "*.bundle", SearchOption.AllDirectories).OrderBy(p => p))
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            List<MeshData> all;
+            try { all = BundleReader.ReadMeshes(path, why => Fail(Path.GetFileName(path) + ": " + why)); }
+            catch (Exception e) { Fail(Path.GetFileName(path) + ": " + e.Message); continue; }
+            Console.WriteLine($"{Path.GetFileName(path)}: {all.Count} meshes, {clock.ElapsedMilliseconds} ms");
+            meshes += all.Count;
+            using (var w = new BinaryWriter(File.Create(Path.Combine(outDir, Path.GetFileName(path) + ".meshes"))))
+            {
+                w.Write(all.Count);
+                foreach (var m in all)
+                {
+                    var i = m.Input;
+                    var name = Encoding.UTF8.GetBytes(i.Name);
+                    w.Write(name.Length); w.Write(name);
+                    w.Write(i.VertexCount);
+                    void Floats(IEnumerable<float> a) { var l = a?.ToArray() ?? new float[0]; w.Write(l.Length); foreach (var x in l) w.Write(x); }
+                    void Ints(IEnumerable<int> a) { var l = a.ToArray(); w.Write(l.Length); foreach (var x in l) w.Write(x); }
+                    IEnumerable<float> Flat(V3[] a) => a?.SelectMany(v => new[] { v.X, v.Y, v.Z });
+                    Floats(Flat(i.Positions)); Floats(m.HasNormals ? Flat(i.Normals) : null); Floats(Flat(i.Tangents)); Floats(m.TangentW);
+                    Floats(m.Colors?.Select(b => b / 255f)); Floats(i.Uv); Floats(m.Uv2);
+                    Floats(m.HasBones ? i.BoneWeights : null); Ints(m.HasBones ? i.BoneIndices : new int[0]); Floats(i.Bindposes);
+                    Ints(m.SubMeshes.Select(t => t.Length)); Ints(i.Triangles);
+                }
+            }
+        }
+        Console.WriteLine($"{meshes} meshes read, {_failures} failures");
         return _failures;
     }
 

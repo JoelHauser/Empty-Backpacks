@@ -40,6 +40,7 @@
     <Reference Include="$(SPTBepInExPath)\core\SemanticVersioning.dll" Private="false" />
     <Reference Include="$(SPTBepInExPath)\plugins\sptushonka\SPTushonka.Common.dll" Private="false" />
     <Reference Include="$(SPTBepInExPath)\plugins\sptushonka\SPTushonka.Reflection.dll" Private="false" />
+    <Reference Include="$(SPTBepInExPath)\plugins\sptushonka\SPTushonka.Custom.dll" Private="false" />
     <Reference Include="$(SPTBepInExPath)\interop\*.dll" Private="false" />
     <!-- BepInEx 6 keeps KeyboardShortcut here, shipped with SPT 5's Configuration Manager. -->
     <Reference Include="$(SPTBepInExPath)\plugins\sptushonka\ConfigurationManager\BepInEx.KeyboardShortcut.dll" Private="false" />

@@ -7,11 +7,14 @@ approach and why.
 
 ## SPT 5.0 port (this branch, `spt-5.0`): LEAVING OFF
 
-**2.0.0** (2026-12-23): ported to SPT 5.0 (EFT 1.3.5, IL2CPP), built against `H:\5PT`. **Never run in
-game.** Not released. 4.1 lives on `main`; fixes made here stay here unless Joel asks.
+**2.0.0** (2026-12-23): ported to SPT 5.0 (EFT 1.3.5, IL2CPP), built against `H:\5PT`. Not released. 4.1
+lives on `main`; fixes made here stay here unless Joel asks. The first build crashed the game (below). The
+bundle-reader build is installed in `H:\5PT` and **has not been run in game: shaping is unseen on 5.0**.
 
-Checked offline: build, SPTushonka analyzer (0 warnings besides the obsolete KeyboardShortcut), jitcheck
-(0 invalid), every patch target and argument against the interop. `Core/` is unchanged from 4.1's 1.0.0.
+Checked offline: build, SPTushonka analyzer, jitcheck (0 invalid), icallcheck (0 unresolved), ptrtrap (0),
+the bundle reader against an independent decode (602 of 602 meshes identical), the shape harness on every
+5.0 pack (only Dragon Egg and F4's known 2-3 mm; the sport bag's Body mesh can't deform, same on 4.1).
+Of `Core/`, only `BundleReader.cs` is new; the rest is 4.1's 1.0.0.
 
 What differs from 4.1, and why:
 - **Dirty hook.** `Grid.SetLayout(IntVec2, ...)` is inlined into its callers on 1.3.5, so a patch there
@@ -24,18 +27,20 @@ What differs from 4.1, and why:
 - **Dictionaries are keyed by `.Pointer`,** and each value holds its object so the address can't be reused.
 - **Worker threads touch managed data only.** Even hashing a `Mesh` there would end the process, so the
   dropped-pack worker returns an array and the main thread maps it to meshes.
-- **`AsyncGPUReadback` is stripped from 1.3.5** (always throws). `GpuMeshCopy` reads synchronously with
-  `GraphicsBuffer.GetData`, one buffer per frame. icallcheck lists its icall as unresolved, which may be a
-  false alarm. If it is real, unreadable modded packs log "stays vanilla".
-- **GPU read-back is OFF (`GpuMeshCopy.Usable`), 2026-12-23.** First run in 5PT: 3 crashes at the raid's character screen, all
-  `GraphicsBuffer.get_count` <- `GpuMeshCopy.Step` (access violation, uncatchable). `GetData`'s icall is also missing (icallcheck), so it
-  could never have worked. Packs without a CPU copy log "stays vanilla". Which pack triggered it is not known: look for that line.
-  Fixed build c122ef40: NOT installed, unrun.
+- **Every 1.3.5 pack mesh ships without a CPU copy**, and the graphics card
+  can't be read: `AsyncGPUReadback` is stripped, and `Mesh.GetVertexBuffer` returns a raw engine pointer
+  wrapped as an IL2CPP object, so using it ended the game (3 crashes at the raid's character screen,
+  2026-12-23). `SPTStudy\tools\ptrtrap.cs` finds that fault in a built plugin.
+- **`Core/BundleReader.cs`** reads the mesh from the pack's own bundle file instead (path from
+  `item.Template.Prefab.path`, or SPT's `BundleManager` for mods), on a worker thread; `Game/MeshFiles.cs`
+  rebuilds it with setters the game has compiled in, one mesh per frame. All 47 vanilla pack items have every mesh in
+  their own bundle. LZMA or type-tree-less mod bundles are refused: that pack stays vanilla with a log line.
 - **Settled bot packs** are looked at every 8th frame; everything else every frame.
-- UnityPy 1.25.3 can't parse the 1.3.5 bundles, so `scripts\test-offline.ps1` only works on 4.1 meshes.
+- UnityPy 1.25.3 needs `tools/unity6.py` for the 1.3.5 bundles; the export scripts import it. Reader check:
+  `Harness --bundles <bundle folder> <out>`, then `tools/check_reader.py <bundle folder> <out>`.
 
 First run, look in `BepInEx\LogOutput.log` for:
-- `First pack shaped: ...` (once per session, verbose or not). It also says whether the vanilla mesh was readable.
+- `First pack shaped: ...` (once per session, verbose or not). It should end in `read from its bundle`.
 - `... could not be applied` (a patch failed), `stays vanilla: ...` (a mesh failed).
 - `BackpackGunSlot found: guns on packs follow the bag's shape` (its 5.0 build, 2.0.2, has every member we use).
 Then check: worn pack empty/full, no blink on item moves, a pack dropped and picked up, armour/rig changed,

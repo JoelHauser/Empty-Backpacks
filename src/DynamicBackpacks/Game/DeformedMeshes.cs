@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using DynamicBackpacks.Core;
+using EFT.InventoryLogic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -34,8 +35,10 @@ namespace DynamicBackpacks.Game
             internal string Failure;
             internal int FailedGeneration = -1;
             internal string Summary;
-            /// <summary>For meshes without a CPU copy: the read-back from the graphics card, then its readable rebuild.</summary>
-            internal GpuMeshCopy Readback;
+            /// <summary>For meshes without a CPU copy (every vanilla pack): the read from its bundle, then the readable rebuild.</summary>
+            internal MeshRead Reading;
+            /// <summary>Pack models whose bundles did not have it: a body's slot can briefly name another pack.</summary>
+            internal HashSet<string> NotIn;
             internal Mesh Readable;
             internal string[] BoneNames;
         }
@@ -80,7 +83,8 @@ namespace DynamicBackpacks.Game
         /// The deformable copy of <paramref name="source"/>. While a newer build is under way the
         /// previous copy is returned as Ready, so a settings change never flashes vanilla.
         /// </summary>
-        internal State Get(Mesh source, string[] boneNames, out Mesh clone, out int shapeIndex, out int[] variations, out string info)
+        /// <param name="pack">The pack the mesh belongs to: tells which bundle file it came from.</param>
+        internal State Get(Mesh source, CompoundItem pack, string[] boneNames, out Mesh clone, out int shapeIndex, out int[] variations, out string info)
         {
             clone = null;
             shapeIndex = -1;
@@ -90,7 +94,9 @@ namespace DynamicBackpacks.Game
             if (!_entries.TryGetValue(source.Pointer, out var entry)) _entries[source.Pointer] = entry = new Entry { Source = source };
 
             if (boneNames != null) entry.BoneNames = boneNames;
-            if (entry.Generation != _generation && entry.Build == null && entry.Readback == null && entry.FailedGeneration != _generation) Start(entry);
+            if (entry.NotIn != null && entry.Reading == null && entry.Build == null && entry.FailedGeneration == _generation &&
+                pack is not null && entry.NotIn.Add(pack.StringTemplateId)) entry.FailedGeneration = -1;
+            if (entry.Generation != _generation && entry.Build == null && entry.Reading == null && entry.FailedGeneration != _generation) Start(entry, pack);
 
             // Pinned, but anything may destroy a mesh: build it again rather than wait for it forever.
             if (entry.Clone is not null && entry.Clone == null)
@@ -112,15 +118,16 @@ namespace DynamicBackpacks.Game
             return entry.FailedGeneration == _generation ? State.Failed : State.Building;
         }
 
-        private void Start(Entry entry)
+        private void Start(Entry entry, CompoundItem pack)
         {
             var source = entry.Source;
             if (!source.isReadable && entry.Readable == null)
             {
-                // Modded packs often ship without a CPU copy: read it back from the graphics card
-                // first (a buffer per frame); Tick comes back here when the readable copy is ready.
-                entry.Readback = new GpuMeshCopy(source);
-                Plugin.Verbose($"{source.name}: no CPU copy, reading it back from the graphics card");
+                // No CPU copy: read it from its bundle on a worker thread. Tick comes back here when
+                // the readable copy is ready.
+                if (pack is not null) (entry.NotIn ?? (entry.NotIn = new HashSet<string>())).Add(pack.StringTemplateId);
+                try { entry.Reading = new MeshRead(source, pack); }
+                catch (Exception e) { Fail(entry, "could not look up its bundle: " + e.Message); }
                 return;
             }
             MeshInput input;
@@ -153,23 +160,28 @@ namespace DynamicBackpacks.Game
         /// <summary>Main thread, every frame: finish builds, drop copies nobody needs.</summary>
         internal void Tick()
         {
+            bool rebuilt = false;
             foreach (var entry in _entries.Values)
             {
-                if (entry.Readback == null && entry.Build == null) continue;
-                if (entry.Readback != null && entry.Source != null)
+                if (entry.Reading == null && entry.Build == null) continue;
+                if (entry.Reading != null)
                 {
-                    var read = entry.Readback;
-                    if (!read.Step()) continue;
-                    entry.Readback = null;
+                    var read = entry.Reading;
+                    // One rebuild per frame: a new pack brings up to eight meshes at once.
+                    if (entry.Source != null && (rebuilt || !read.Step())) continue;
+                    rebuilt = true;
+                    entry.Reading = null;
+                    if (entry.Source == null) continue;     // unloaded meanwhile: Sweep drops the entry
                     var copy = read.Build(out var why);
                     if (copy == null)
                     {
                         Fail(entry, why);
                         continue;
                     }
-                    entry.Readable = MeshPins.Keep(copy);
-                    Plugin.Verbose($"{entry.Source.name}: read back from the graphics card ({copy.vertexCount} vertices)");
-                    Start(entry);
+                    entry.Readable = copy;
+                    entry.NotIn = null;
+                    Plugin.Verbose($"{entry.Source.name}: read from its bundle ({copy.vertexCount} vertices)");
+                    Start(entry, null);
                     continue;
                 }
                 if (entry.Build == null || !entry.Build.IsCompleted) continue;
@@ -194,6 +206,7 @@ namespace DynamicBackpacks.Game
             float now = Time.unscaledTime;
             if (now < _nextSweep) return;
             _nextSweep = now + 5f;
+            MeshFiles.Sweep(now);
             Sweep();
         }
 
@@ -227,7 +240,7 @@ namespace DynamicBackpacks.Game
             {
                 // Once per session, verbose or not: the one line that shows shaping works on this game version.
                 _announced = true;
-                Plugin.Log.LogInfo($"First pack shaped: {built.Shape.Summary}, {(source.isReadable ? "readable mesh" : "read back from the graphics card")}, {built.Milliseconds:0} ms on a worker thread");
+                Plugin.Log.LogInfo($"First pack shaped: {built.Shape.Summary}, {(source.isReadable ? "readable mesh" : "read from its bundle")}, {built.Milliseconds:0} ms on a worker thread");
             }
             Plugin.Verbose($"Built {built.Shape.Summary} in {built.Milliseconds:0.0} ms");
         }
@@ -298,7 +311,7 @@ namespace DynamicBackpacks.Game
             List<IntPtr> gone = null;
             foreach (var pair in _entries)
             {
-                if (pair.Value.Source != null || pair.Value.Build != null || pair.Value.Readback != null) continue;
+                if (pair.Value.Source != null || pair.Value.Build != null || pair.Value.Reading != null) continue;
                 var clone = pair.Value.Clone;
                 if (clone is not null && _users.ContainsKey(clone.Pointer)) continue;
                 if (pair.Value.Readable != null) Object.Destroy(pair.Value.Readable);
@@ -322,6 +335,7 @@ namespace DynamicBackpacks.Game
             _retired.Clear();
             _copies.Clear();
             _users.Clear();
+            MeshFiles.Clear();
         }
 
         /// <summary>
@@ -411,7 +425,7 @@ namespace DynamicBackpacks.Game
         }
 
         /// <summary>An IL2CPP array filled in place: passing a C# array would copy it once more.</summary>
-        private static Il2CppStructArray<Vector3> ToUnity(V3[] a)
+        internal static Il2CppStructArray<Vector3> ToUnity(V3[] a)
         {
             var r = new Il2CppStructArray<Vector3>(a.Length);
             var to = r.AsSpan();

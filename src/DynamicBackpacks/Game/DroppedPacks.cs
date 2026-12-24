@@ -35,19 +35,28 @@ namespace DynamicBackpacks.Game
             internal Mesh WornSource;
             internal string[] BoneNames;
             internal Mesh[] Sources;                       // dropped meshes (renderers), lod0 first
-            internal readonly Dictionary<Mesh, Mesh> Readable = new Dictionary<Mesh, Mesh>();   // GPU copies we own
+            internal readonly Dictionary<IntPtr, Mesh> Readable = new Dictionary<IntPtr, Mesh>();   // GPU copies we own
             internal readonly List<GpuMeshCopy> Reading = new List<GpuMeshCopy>();
             internal readonly List<Mesh> ReadingFor = new List<Mesh>();
-            internal Task<Dictionary<Mesh, EmptyShape>> Build;
-            internal Dictionary<Mesh, EmptyShape> Shapes;
+            internal Task<Built> Build;
+            internal Mesh[] BuildFor;                      // the meshes Build's shapes belong to, in order
+            internal Dictionary<IntPtr, EmptyShape> Shapes;
             internal string Failure;
             internal float FaceDownShift;                  // metres along -Back that keeps the front on the ground, at full emptiness
+        }
+
+        /// <summary>What the worker hands back: plain data, no game objects (it may not touch any).</summary>
+        internal sealed class Built
+        {
+            internal EmptyShape[] Shapes;
+            internal float FaceDownShift;
         }
 
         /// <summary>One baked state of one dropped mesh.</summary>
         private sealed class Baked
         {
             internal Mesh Mesh;
+            internal Mesh Source;                          // held, so its address in the key stays its own
             internal int Users;
             internal float Unused = -1f;
         }
@@ -68,7 +77,7 @@ namespace DynamicBackpacks.Game
             internal Transform Space;
         }
 
-        private readonly Dictionary<Mesh, Kind> _kinds = new Dictionary<Mesh, Kind>();
+        private readonly Dictionary<IntPtr, Kind> _kinds = new Dictionary<IntPtr, Kind>();
         private readonly Dictionary<string, Baked> _baked = new Dictionary<string, Baked>();
         private readonly List<Dropped> _dropped = new List<Dropped>();
         private DeformProfile _profile;
@@ -98,7 +107,12 @@ namespace DynamicBackpacks.Game
 
         internal void Track(LootItem loot)
         {
-            if (loot == null || !(loot.Item is CompoundItem pack) || !(pack.Template is BackpackTemplate) || pack.Grids == null || pack.Grids.Length == 0) return;
+            // Called for every item that starts lying in the world: the template test drops nearly all of them.
+            var item = loot != null ? loot.Item : null;
+            if (item?.Template?.TryCast<BackpackTemplate>() == null) return;
+            var pack = item.TryCast<CompoundItem>();
+            var grids = pack?.Grids;
+            if (grids == null || grids.Length == 0) return;
             var dress = loot.GetComponentInChildren<DressItem>(true);
             if (dress == null || dress.LootPrefab == null || dress.DressPrefab == null) return;
 
@@ -125,22 +139,25 @@ namespace DynamicBackpacks.Game
                 Space = dress.LootPrefab.transform,
             };
             d.Kind = KindFor(dress, d.Originals);
+            // While baked copies are on show nothing the game can see refers to the vanilla meshes.
+            foreach (var m in d.Originals) MeshPins.Add(m);
             _dropped.Add(d);
             _bind(pack);
-            Plugin.Verbose($"Tracking dropped {pack.StringTemplateId} ({d.Originals[0].name}, {d.Filters.Length} meshes)");
+            if (Plugin.IsVerbose) Plugin.Verbose($"Tracking dropped {pack.StringTemplateId} ({d.Originals[0].name}, {d.Filters.Length} meshes)");
         }
 
         internal void Forget(LootItem loot)
         {
+            if (loot is null) return;
             for (int i = _dropped.Count - 1; i >= 0; i--)
-                if (_dropped[i].Loot == loot) Remove(i);
+                if (_dropped[i].Loot.Pointer == loot.Pointer) Remove(i);
         }
 
         private Kind KindFor(DressItem dress, Mesh[] sources)
         {
-            if (_kinds.TryGetValue(sources[0], out var kind)) return kind;
+            if (_kinds.TryGetValue(sources[0].Pointer, out var kind)) return kind;
             kind = new Kind { Sources = sources };
-            _kinds[sources[0]] = kind;
+            _kinds[sources[0].Pointer] = kind;
             // The worn model: the LOD with the most vertices; a BackpackSkin's vanilla "Body" mesh, or a
             // plain skin's own mesh (Sanitar medbag, belt bag).
             Mesh bestMesh = null;
@@ -149,9 +166,11 @@ namespace DynamicBackpacks.Game
             {
                 Mesh m;
                 Diz.Skinning.Skin bones;
-                if (skin is BackpackSkin b) { m = b.Data.Body; bones = b.Skin; }
+                var b = skin.TryCast<BackpackSkin>();
+                var plain = b == null ? skin.TryCast<Diz.Skinning.Skin>() : null;
+                if (b != null) { m = b.Data?.Body; bones = b.Skin; }
                 // A BackpackSkin's own inner Skin sits on the same object: only lone plain skins count here.
-                else if (skin is Diz.Skinning.Skin plain && skin.GetComponent<BackpackSkin>() == null)
+                else if (plain != null && skin.GetComponent<BackpackSkin>() == null)
                 {
                     m = plain.SkinnedMeshRenderer != null ? plain.SkinnedMeshRenderer.sharedMesh : null;
                     bones = plain;
@@ -222,20 +241,20 @@ namespace DynamicBackpacks.Game
         /// </summary>
         private static bool FacingDown(Dropped d)
         {
-            var shape = d.Kind.Shapes[d.Kind.Sources[0]];
-            var back = d.Space.TransformDirection(new Vector3(shape.Frame.Back.X, shape.Frame.Back.Y, shape.Frame.Back.Z));
-            return back.y < -0.6f * back.magnitude;
+            var shape = d.Kind.Shapes[d.Kind.Sources[0].Pointer];
+            var back = d.Space.TransformDirection(new Vector3 { x = shape.Frame.Back.X, y = shape.Frame.Back.Y, z = shape.Frame.Back.Z });
+            return back.y < -0.6f * UMath.Magnitude(back);
         }
 
         private void Apply(Dropped d, float e, float[] variety)
         {
             // Quantized so packs in the same state share one baked mesh; fine enough not to be seen.
-            int qe = Mathf.RoundToInt(e * 40f);
+            int qe = (int)Math.Round(e * 40f);
             var key = new System.Text.StringBuilder().Append(qe).Append(d.FaceDown ? "d" : "u");
             var q = new int[variety?.Length ?? 0];
             for (int i = 0; i < q.Length; i++)
             {
-                q[i] = Mathf.RoundToInt(variety[i] * 10f);
+                q[i] = (int)Math.Round(variety[i] * 10f);
                 key.Append(',').Append(q[i]);
             }
             string state = key.ToString();
@@ -247,17 +266,17 @@ namespace DynamicBackpacks.Game
                 var source = d.Originals[i];
                 Release(d.Keys[i]);
                 d.Keys[i] = null;
-                if (vanilla || !d.Kind.Shapes.TryGetValue(source, out var shape))
+                if (vanilla || !d.Kind.Shapes.TryGetValue(source.Pointer, out var shape))
                 {
                     d.Filters[i].sharedMesh = source;
                     continue;
                 }
-                string bakedKey = source.GetInstanceID() + ":" + state;
+                string bakedKey = source.Pointer.ToString("x") + ":" + state;
                 if (!_baked.TryGetValue(bakedKey, out var baked) || baked.Mesh == null)
                 {
                     var b = Bake(d.Kind, source, shape, qe / 40f, q, d.FaceDown);
                     if (b == null) { d.Filters[i].sharedMesh = source; continue; }
-                    _baked[bakedKey] = baked = new Baked { Mesh = b };
+                    _baked[bakedKey] = baked = new Baked { Mesh = b, Source = source };
                 }
                 baked.Users++;
                 baked.Unused = -1f;
@@ -270,16 +289,21 @@ namespace DynamicBackpacks.Game
 
         private Mesh Bake(Kind kind, Mesh source, EmptyShape shape, float e, int[] variety, bool faceDown)
         {
-            var baseMesh = kind.Readable.TryGetValue(source, out var r) ? r : source;
+            var baseMesh = kind.Readable.TryGetValue(source.Pointer, out var r) ? r : source;
             if (!baseMesh.isReadable) return null;
-            var mesh = Object.Instantiate(baseMesh);
+            var mesh = MeshPins.Keep(DeformedMeshes.Copy(baseMesh));
             mesh.name = source.name + " (DynamicBackpacks dropped)";
             var v = mesh.vertices;
             var n = mesh.normals;
             var t = mesh.tangents;
-            bool hasN = n.Length == v.Length, hasT = t.Length == v.Length;
+            // The arrays are IL2CPP arrays: written in place, then handed back without another copy.
+            int count = v.Length;
+            bool hasN = n != null && n.Length == count, hasT = t != null && t.Length == count;
+            if (shape.Frames[0].DeltaPositions.Length != count) throw new InvalidOperationException($"{count} vertices, the shape has {shape.Frames[0].DeltaPositions.Length}");
+            Span<Vector3> vs = v.AsSpan(), ns = hasN ? n.AsSpan() : default;
+            Span<Vector4> ts = hasT ? t.AsSpan() : default;
             var shift = faceDown ? shape.Frame.Back * (kind.FaceDownShift * e) : V3.Zero;
-            for (int i = 0; i < v.Length; i++)
+            for (int i = 0; i < count; i++)
             {
                 var dp = Deformer.EmptyDelta(shape, e, i) - shift;
                 var dn = EmptyNormal(shape, e, i);
@@ -292,12 +316,18 @@ namespace DynamicBackpacks.Game
                     dn += shape.Variations[k].DeltaNormals[i] * w;
                     dt += shape.Variations[k].DeltaTangents[i] * w;
                 }
-                v[i] += new Vector3(dp.X, dp.Y, dp.Z);
-                if (hasN) n[i] = (n[i] + new Vector3(dn.X, dn.Y, dn.Z)).normalized;
+                vs[i].x += dp.X;
+                vs[i].y += dp.Y;
+                vs[i].z += dp.Z;
+                if (hasN)
+                {
+                    var u = Unit(ns[i].x + dn.X, ns[i].y + dn.Y, ns[i].z + dn.Z);
+                    ns[i].x = u.X; ns[i].y = u.Y; ns[i].z = u.Z;
+                }
                 if (hasT)
                 {
-                    var tt = new Vector3(t[i].x + dt.X, t[i].y + dt.Y, t[i].z + dt.Z).normalized;
-                    t[i] = new Vector4(tt.x, tt.y, tt.z, t[i].w);
+                    var u = Unit(ts[i].x + dt.X, ts[i].y + dt.Y, ts[i].z + dt.Z);
+                    ts[i].x = u.X; ts[i].y = u.Y; ts[i].z = u.Z;     // w is the handedness, kept
                 }
             }
             mesh.vertices = v;
@@ -306,6 +336,12 @@ namespace DynamicBackpacks.Game
             mesh.bounds = source.bounds;
             mesh.UploadMeshData(false);
             return mesh;
+        }
+
+        private static V3 Unit(float x, float y, float z)
+        {
+            float length = (float)Math.Sqrt(x * x + y * y + z * z);
+            return length > 1e-5f ? new V3(x / length, y / length, z / length) : V3.Zero;
         }
 
         private static V3 EmptyNormal(EmptyShape s, float e, int i) => Interp(s, e, f => f.DeltaNormals[i]);
@@ -338,9 +374,13 @@ namespace DynamicBackpacks.Game
         private void Remove(int i)
         {
             var d = _dropped[i];
-            Restore(d);
             _dropped.RemoveAt(i);
-            _unbind(d.Pack);
+            try { Restore(d); }
+            finally
+            {
+                foreach (var m in d.Originals) MeshPins.Remove(m);
+                _unbind(d.Pack);
+            }
         }
 
         private void Restore(Dropped d)
@@ -367,10 +407,10 @@ namespace DynamicBackpacks.Game
                     if (_baked[k].Mesh != null) Object.Destroy(_baked[k].Mesh);
                     _baked.Remove(k);
                 }
-            List<Mesh> dead = null;
+            List<IntPtr> dead = null;
             foreach (var pair in _kinds)
-                if (pair.Key == null && pair.Value.Build == null && pair.Value.Reading.Count == 0)
-                    (dead ?? (dead = new List<Mesh>())).Add(pair.Key);
+                if (pair.Value.Sources[0] == null && pair.Value.Build == null && pair.Value.Reading.Count == 0)
+                    (dead ?? (dead = new List<IntPtr>())).Add(pair.Key);
             if (dead != null)
                 foreach (var k in dead)
                 {
@@ -390,10 +430,13 @@ namespace DynamicBackpacks.Game
                 var task = kind.Build;
                 kind.Build = null;
                 if (task.IsFaulted) kind.Failure = "build failed: " + task.Exception?.GetBaseException().Message;
-                else if (task.Result == null || task.Result.Count == 0) kind.Failure = "could not line the dropped model up with the worn one";
+                else if (task.Result == null) kind.Failure = "could not line the dropped model up with the worn one";
                 else
                 {
-                    kind.Shapes = task.Result;
+                    kind.Shapes = new Dictionary<IntPtr, EmptyShape>();
+                    for (int i = 0; i < kind.BuildFor.Length; i++)
+                        if (task.Result.Shapes[i] != null) kind.Shapes[kind.BuildFor[i].Pointer] = task.Result.Shapes[i];
+                    kind.FaceDownShift = task.Result.FaceDownShift;
                     Plugin.Verbose($"Dropped model {kind.Sources[0].name}: {kind.Shapes.Count} meshes shaped");
                 }
                 if (kind.Failure != null) Plugin.Verbose($"Dropped model {kind.Sources[0].name}: {kind.Failure}");
@@ -403,20 +446,20 @@ namespace DynamicBackpacks.Game
             for (int i = kind.Reading.Count - 1; i >= 0; i--)
             {
                 var read = kind.Reading[i];
-                if (read.Failure == null && !read.Done) return;
+                if (!read.Step()) return;
                 var copy = read.Build(out var why);
                 if (copy == null)
                 {
                     kind.Failure = why;
                     return;
                 }
-                kind.Readable[kind.ReadingFor[i]] = copy;
+                kind.Readable[kind.ReadingFor[i].Pointer] = MeshPins.Keep(copy);
                 kind.Reading.RemoveAt(i);
                 kind.ReadingFor.RemoveAt(i);
             }
             var needed = new List<Mesh>(kind.Sources) { kind.WornSource };
             foreach (var m in needed)
-                if (m != null && !m.isReadable && !kind.Readable.ContainsKey(m) && !kind.ReadingFor.Contains(m))
+                if (m != null && !m.isReadable && !kind.Readable.ContainsKey(m.Pointer) && !kind.ReadingFor.Exists(x => x.Pointer == m.Pointer))
                 {
                     kind.Reading.Add(new GpuMeshCopy(m));
                     kind.ReadingFor.Add(m);
@@ -427,15 +470,19 @@ namespace DynamicBackpacks.Game
 
         private void Start(Kind kind)
         {
-            Mesh R(Mesh m) => kind.Readable.TryGetValue(m, out var c) ? c : m;
+            Mesh R(Mesh m) => kind.Readable.TryGetValue(m.Pointer, out var c) ? c : m;
             MeshInput worn;
-            var dropped = new List<(Mesh source, MeshInput input)>();
+            var sources = new List<Mesh>();
+            var dropped = new List<MeshInput>();
             try
             {
                 worn = DeformedMeshes.ReadInput(R(kind.WornSource), kind.BoneNames, withUv: true);
                 foreach (var s in kind.Sources)
-                    if (s != null && dropped.TrueForAll(x => x.source != s))
-                        dropped.Add((s, DeformedMeshes.ReadInput(R(s), null, withUv: true)));
+                    if (s != null && !sources.Exists(x => x.Pointer == s.Pointer))
+                    {
+                        dropped.Add(DeformedMeshes.ReadInput(R(s), null, withUv: true));
+                        sources.Add(s);
+                    }
             }
             catch (Exception e)
             {
@@ -443,33 +490,39 @@ namespace DynamicBackpacks.Game
                 return;
             }
             var profile = _profile.Clone();
-            kind.Build = Task.Run(() =>
+            kind.BuildFor = sources.ToArray();
+            // Managed data only in here: this thread is unknown to IL2CPP, one game or Unity call on it
+            // (even hashing a mesh) ends the process.
+            kind.Build = Task.Run(() => Shape(worn, dropped, profile));
+        }
+
+        /// <summary>On a worker thread. Null when the dropped model can't be lined up with the worn one.</summary>
+        private static Built Shape(MeshInput worn, List<MeshInput> dropped, DeformProfile profile)
+        {
+            if (!Deformer.TryBuild(worn, profile, Deformer.DefaultFrames, out var wornShape, out _)) return null;
+            // Line up the main dropped mesh; the rest share its space.
+            if (!Registration.TryByUv(worn, dropped[0], out var r, out var t, out _, out _)) return null;
+            if (!PackFrame.TryForDropped(wornShape.Frame, r, t, dropped[0].Positions, out var frame, out _)) return null;
+            var built = new Built { Shapes = new EmptyShape[dropped.Count] };
+            for (int m = 0; m < dropped.Count; m++)
+                if (Deformer.TryBuildDropped(dropped[m], frame, profile, Deformer.DefaultFrames, out var shape, out _))
+                    built.Shapes[m] = shape;
+            // Without the main mesh there is nothing to measure which way the pack lies from.
+            var main = built.Shapes[0];
+            if (main == null) return null;
+            // How far the outer face moves in at full emptiness: a face-down pack shifts by it.
+            float sum = 0f;
+            int count = 0;
+            var last = main.Frames[main.Frames.Length - 1].DeltaPositions;
+            for (int i = 0; i < last.Length; i++)
             {
-                var result = new Dictionary<Mesh, EmptyShape>();
-                if (!Deformer.TryBuild(worn, profile, Deformer.DefaultFrames, out var wornShape, out _)) return result;
-                // Line up the main dropped mesh; the rest share its space.
-                if (!Registration.TryByUv(worn, dropped[0].input, out var r, out var t, out _, out _)) return result;
-                if (!PackFrame.TryForDropped(wornShape.Frame, r, t, dropped[0].input.Positions, out var frame, out _)) return result;
-                foreach (var (source, input) in dropped)
-                    if (Deformer.TryBuildDropped(input, frame, profile, Deformer.DefaultFrames, out var shape, out _))
-                        result[source] = shape;
-                // How far the outer face moves in at full emptiness: a face-down pack shifts by it.
-                if (result.TryGetValue(dropped[0].source, out var main))
-                {
-                    float sum = 0f;
-                    int count = 0;
-                    var last = main.Frames[main.Frames.Length - 1].DeltaPositions;
-                    for (int i = 0; i < last.Length; i++)
-                    {
-                        float tt = (main.Frame.ToFrame(dropped[0].input.Positions[i]).Z - frame.PanelW) / frame.Depth;
-                        if (tt < 0.9f) continue;
-                        sum += V3.Dot(last[i], frame.Back);
-                        count++;
-                    }
-                    kind.FaceDownShift = count > 0 ? sum / count : 0f;
-                }
-                return result;
-            });
+                float tt = (main.Frame.ToFrame(dropped[0].Positions[i]).Z - frame.PanelW) / frame.Depth;
+                if (tt < 0.9f) continue;
+                sum += V3.Dot(last[i], frame.Back);
+                count++;
+            }
+            built.FaceDownShift = count > 0 ? sum / count : 0f;
+            return built;
         }
 
         public void Dispose()

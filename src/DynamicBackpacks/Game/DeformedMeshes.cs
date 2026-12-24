@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using DynamicBackpacks.Core;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -48,15 +49,22 @@ namespace DynamicBackpacks.Game
 
         internal const string ShapeName = "DynamicBackpacks.Empty";
 
-        private readonly Dictionary<Mesh, Entry> _entries = new Dictionary<Mesh, Entry>();
-        private readonly Dictionary<Mesh, int> _users = new Dictionary<Mesh, int>();
+        // Keyed by native address (see PackTracker); entries hold their meshes, so no address is reused
+        // while it is a key.
+        private readonly Dictionary<IntPtr, Entry> _entries = new Dictionary<IntPtr, Entry>();
+        private readonly Dictionary<IntPtr, int> _users = new Dictionary<IntPtr, int>();
         private readonly List<Mesh> _retired = new List<Mesh>();
-        private readonly Dictionary<Mesh, EmptyShape> _shapes = new Dictionary<Mesh, EmptyShape>();
+        /// <summary>Every live copy, current and retired: its entry and the shape it carries.</summary>
+        private readonly Dictionary<IntPtr, (Entry entry, EmptyShape shape)> _copies = new Dictionary<IntPtr, (Entry, EmptyShape)>();
+        private bool _announced;
         private DeformProfile _profile;
         private int _generation;
         private float _nextSweep;
 
         internal int Count => _entries.Count;
+
+        /// <summary>Goes up when a build finishes, fails or is asked for again: nothing to look at in between.</summary>
+        internal int Version { get; private set; }
 
         internal DeformedMeshes(DeformProfile profile) => _profile = profile.Clone();
 
@@ -65,6 +73,7 @@ namespace DynamicBackpacks.Game
         {
             _profile = profile.Clone();
             _generation++;
+            Version++;
         }
 
         /// <summary>
@@ -78,13 +87,22 @@ namespace DynamicBackpacks.Game
             variations = null;
             info = null;
             if (source == null) { info = "no mesh"; return State.Failed; }
-            if (!_entries.TryGetValue(source, out var entry)) _entries[source] = entry = new Entry { Source = source };
+            if (!_entries.TryGetValue(source.Pointer, out var entry)) _entries[source.Pointer] = entry = new Entry { Source = source };
 
             if (boneNames != null) entry.BoneNames = boneNames;
             if (entry.Generation != _generation && entry.Build == null && entry.Readback == null && entry.FailedGeneration != _generation) Start(entry);
 
+            // Pinned, but anything may destroy a mesh: build it again rather than wait for it forever.
+            if (entry.Clone is not null && entry.Clone == null)
+            {
+                Forget(entry.Clone);
+                entry.Clone = null;
+                entry.Generation = -1;
+                return State.Building;
+            }
+
             info = entry.Failure ?? entry.Summary;
-            if (entry.Clone != null)
+            if (entry.Clone is not null)
             {
                 clone = entry.Clone;
                 shapeIndex = entry.ShapeIndex;
@@ -100,7 +118,7 @@ namespace DynamicBackpacks.Game
             if (!source.isReadable && entry.Readable == null)
             {
                 // Modded packs often ship without a CPU copy: read it back from the graphics card
-                // first (asynchronously); Tick comes back here when the readable copy is ready.
+                // first (a buffer per frame); Tick comes back here when the readable copy is ready.
                 entry.Readback = new GpuMeshCopy(source);
                 Plugin.Verbose($"{source.name}: no CPU copy, reading it back from the graphics card");
                 return;
@@ -114,6 +132,8 @@ namespace DynamicBackpacks.Game
             }
             var profile = _profile.Clone();
             entry.BuildGeneration = _generation;
+            // The worker touches managed data only (Core has no Unity types): a thread IL2CPP doesn't
+            // know may not make a single game or Unity call.
             entry.Build = Task.Run(() =>
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -126,7 +146,8 @@ namespace DynamicBackpacks.Game
         {
             entry.Failure = why;
             entry.FailedGeneration = _generation;
-            Plugin.Verbose($"{entry.Source.name}: {why}");
+            Version++;
+            Plugin.Log.LogWarning($"{(entry.Source != null ? entry.Source.name : "a pack mesh")} stays vanilla: {why}");
         }
 
         /// <summary>Main thread, every frame: finish builds, drop copies nobody needs.</summary>
@@ -134,10 +155,11 @@ namespace DynamicBackpacks.Game
         {
             foreach (var entry in _entries.Values)
             {
+                if (entry.Readback == null && entry.Build == null) continue;
                 if (entry.Readback != null && entry.Source != null)
                 {
                     var read = entry.Readback;
-                    if (read.Failure == null && !read.Done) continue;
+                    if (!read.Step()) continue;
                     entry.Readback = null;
                     var copy = read.Build(out var why);
                     if (copy == null)
@@ -145,7 +167,7 @@ namespace DynamicBackpacks.Game
                         Fail(entry, why);
                         continue;
                     }
-                    entry.Readable = copy;
+                    entry.Readable = MeshPins.Keep(copy);
                     Plugin.Verbose($"{entry.Source.name}: read back from the graphics card ({copy.vertexCount} vertices)");
                     Start(entry);
                     continue;
@@ -178,7 +200,7 @@ namespace DynamicBackpacks.Game
         private void Finish(Entry entry, Built built)
         {
             var source = entry.Source;
-            var clone = Object.Instantiate(entry.Readable != null ? entry.Readable : source);
+            var clone = MeshPins.Keep(Copy(entry.Readable != null ? entry.Readable : source));
             clone.name = source.name + " (DynamicBackpacks)";
             int index = clone.blendShapeCount;
             foreach (var frame in built.Shape.Frames)
@@ -192,67 +214,74 @@ namespace DynamicBackpacks.Game
             }
             clone.UploadMeshData(false);
 
-            if (entry.Clone != null) Retire(entry.Clone);
+            if (entry.Clone is not null) _retired.Add(entry.Clone);
             entry.Clone = clone;
             entry.ShapeIndex = index;
             entry.VariationIndices = variations;
-            _shapes[clone] = built.Shape;
+            _copies[clone.Pointer] = (entry, built.Shape);
+            Version++;
             entry.Generation = entry.BuildGeneration;
             entry.Failure = null;
             entry.Summary = built.Shape.Summary;
+            if (!_announced)
+            {
+                // Once per session, verbose or not: the one line that shows shaping works on this game version.
+                _announced = true;
+                Plugin.Log.LogInfo($"First pack shaped: {built.Shape.Summary}, {(source.isReadable ? "readable mesh" : "read back from the graphics card")}, {built.Milliseconds:0} ms on a worker thread");
+            }
             Plugin.Verbose($"Built {built.Shape.Summary} in {built.Milliseconds:0.0} ms");
         }
 
+        /// <summary>A copy of a mesh. The non-generic Instantiate: always compiled into the game.</summary>
+        internal static Mesh Copy(Mesh mesh) => Object.Instantiate(mesh.Cast<Object>()).Cast<Mesh>();
+
         internal void Acquire(Mesh clone)
         {
-            if (clone == null) return;
-            _users.TryGetValue(clone, out int n);
-            _users[clone] = n + 1;
+            if (clone is null) return;
+            _users.TryGetValue(clone.Pointer, out int n);
+            _users[clone.Pointer] = n + 1;
         }
 
         internal void Release(Mesh clone)
         {
-            if (clone == null || !_users.TryGetValue(clone, out int n)) return;
-            if (n <= 1) _users.Remove(clone);
-            else _users[clone] = n - 1;
+            if (clone is null || !_users.TryGetValue(clone.Pointer, out int n)) return;
+            if (n <= 1) _users.Remove(clone.Pointer);
+            else _users[clone.Pointer] = n - 1;
         }
 
         /// <summary>The shape a copy carries, for things that must follow the bag's surface.</summary>
         internal bool TryGetShape(Mesh clone, out EmptyShape shape)
         {
             shape = null;
-            return clone != null && _shapes.TryGetValue(clone, out shape);
+            if (clone is null || !_copies.TryGetValue(clone.Pointer, out var copy)) return false;
+            shape = copy.shape;
+            return shape != null;
         }
 
         /// <summary>Blend shape indices of the variation shapes on a copy (empty if it has none).</summary>
-        internal int[] VariationIndicesOf(Mesh clone)
-        {
-            if (clone != null)
-                foreach (var entry in _entries.Values)
-                    if (entry.Clone == clone) return entry.VariationIndices;
-            return NoVariations;
-        }
+        internal int[] VariationIndicesOf(Mesh clone) =>
+            clone is not null && _copies.TryGetValue(clone.Pointer, out var copy) ? copy.entry.VariationIndices : NoVariations;
 
         private static readonly int[] NoVariations = new int[0];
 
         /// <summary>The index of our blend shape on a copy, or -1.</summary>
-        internal int ShapeIndexOf(Mesh clone)
+        internal int ShapeIndexOf(Mesh clone) =>
+            clone is not null && _copies.TryGetValue(clone.Pointer, out var copy) ? copy.entry.ShapeIndex : -1;
+
+        internal bool IsOurs(Mesh mesh) => mesh is not null && _copies.ContainsKey(mesh.Pointer);
+
+        /// <summary>A copy that is gone or about to be: its address may mean another mesh from now on.</summary>
+        private void Forget(Mesh clone)
         {
-            if (clone == null) return -1;
-            foreach (var entry in _entries.Values)
-                if (entry.Clone == clone) return entry.ShapeIndex;
-            return clone.GetBlendShapeIndex(ShapeName);
+            _copies.Remove(clone.Pointer);
+            _users.Remove(clone.Pointer);
         }
 
-        internal bool IsOurs(Mesh mesh)
+        private void Discard(Mesh clone)
         {
-            if (mesh == null) return false;
-            foreach (var entry in _entries.Values)
-                if (entry.Clone == mesh) return true;
-            return _retired.Contains(mesh);
+            Forget(clone);
+            if (clone != null) Object.Destroy(clone);
         }
-
-        private void Retire(Mesh clone) => _retired.Add(clone);
 
         /// <summary>
         /// Destroys copies nobody shows: replaced ones, and those of vanilla meshes that were unloaded
@@ -262,24 +291,19 @@ namespace DynamicBackpacks.Game
         {
             for (int i = _retired.Count - 1; i >= 0; i--)
             {
-                if (_users.ContainsKey(_retired[i])) continue;
-                _shapes.Remove(_retired[i]);
-                if (_retired[i] != null) Object.Destroy(_retired[i]);
+                if (_users.ContainsKey(_retired[i].Pointer)) continue;
+                Discard(_retired[i]);
                 _retired.RemoveAt(i);
             }
-            List<Mesh> gone = null;
+            List<IntPtr> gone = null;
             foreach (var pair in _entries)
             {
-                if (pair.Key != null || pair.Value.Build != null || pair.Value.Readback != null) continue;
-                if (pair.Value.Readable != null) Object.Destroy(pair.Value.Readable);
+                if (pair.Value.Source != null || pair.Value.Build != null || pair.Value.Readback != null) continue;
                 var clone = pair.Value.Clone;
-                if (clone != null && _users.ContainsKey(clone)) continue;
-                if (clone != null)
-                {
-                    _shapes.Remove(clone);
-                    Object.Destroy(clone);
-                }
-                (gone ?? (gone = new List<Mesh>())).Add(pair.Key);
+                if (clone is not null && _users.ContainsKey(clone.Pointer)) continue;
+                if (pair.Value.Readable != null) Object.Destroy(pair.Value.Readable);
+                if (clone is not null) Discard(clone);
+                (gone ?? (gone = new List<IntPtr>())).Add(pair.Key);
             }
             if (gone != null)
                 foreach (var key in gone) _entries.Remove(key);
@@ -296,7 +320,7 @@ namespace DynamicBackpacks.Game
                 if (clone != null) Object.Destroy(clone);
             _entries.Clear();
             _retired.Clear();
-            _shapes.Clear();
+            _copies.Clear();
             _users.Clear();
         }
 
@@ -306,30 +330,36 @@ namespace DynamicBackpacks.Game
         /// </summary>
         internal static MeshInput ReadInput(Mesh mesh, string[] boneNames, bool withUv = false)
         {
+            // Each array property is one native copy; the elements are then read straight from its
+            // memory through a span, and only fields are touched (Unity's own struct members are native calls).
             int n = mesh.vertexCount;
             var input = new MeshInput
             {
                 Name = mesh.name,
                 Positions = FromUnity(mesh.vertices),
-                Triangles = mesh.triangles,
+                Triangles = mesh.triangles.AsSpan().ToArray(),
                 BoneNames = boneNames,
             };
+            if (input.Positions.Length != n) throw new InvalidOperationException($"{input.Positions.Length} positions for {n} vertices");
             var normals = mesh.normals;
-            input.Normals = normals.Length == n ? FromUnity(normals) : new V3[n];
-            var tangents = mesh.tangents;
-            if (tangents.Length == n)
+            input.Normals = normals != null && normals.Length == n ? FromUnity(normals) : new V3[n];
+            var tangentArray = mesh.tangents;
+            if (tangentArray != null && tangentArray.Length == n)
             {
+                var tangents = tangentArray.AsSpan();
                 input.Tangents = new V3[n];
                 for (int i = 0; i < n; i++) input.Tangents[i] = new V3(tangents[i].x, tangents[i].y, tangents[i].z);
+                GC.KeepAlive(tangentArray);
             }
             if (withUv)
             {
-                var uv = new List<Vector2>(n);
-                mesh.GetUVs(0, uv);
-                if (uv.Count == n)
+                var uvArray = mesh.uv;
+                if (uvArray != null && uvArray.Length == n)
                 {
+                    var uv = uvArray.AsSpan();
                     input.Uv = new float[n * 2];
                     for (int i = 0; i < n; i++) { input.Uv[i * 2] = uv[i].x; input.Uv[i * 2 + 1] = uv[i].y; }
+                    GC.KeepAlive(uvArray);
                 }
             }
             if (boneNames == null)
@@ -340,40 +370,57 @@ namespace DynamicBackpacks.Game
                 input.BoneNames = new string[0];
                 return input;
             }
-            var weights = mesh.boneWeights;
-            if (weights.Length != n) throw new InvalidOperationException("no bone weights");
+            var weightArray = mesh.boneWeights;
+            if (weightArray == null || weightArray.Length != n) throw new InvalidOperationException("no bone weights");
+            var weights = weightArray.AsSpan();
             input.BoneIndices = new int[n * 4];
             input.BoneWeights = new float[n * 4];
             for (int i = 0; i < n; i++)
             {
-                var w = weights[i];
-                input.BoneIndices[i * 4] = w.boneIndex0; input.BoneWeights[i * 4] = w.weight0;
-                input.BoneIndices[i * 4 + 1] = w.boneIndex1; input.BoneWeights[i * 4 + 1] = w.weight1;
-                input.BoneIndices[i * 4 + 2] = w.boneIndex2; input.BoneWeights[i * 4 + 2] = w.weight2;
-                input.BoneIndices[i * 4 + 3] = w.boneIndex3; input.BoneWeights[i * 4 + 3] = w.weight3;
+                ref var w = ref weights[i];
+                input.BoneIndices[i * 4] = w.m_BoneIndex0; input.BoneWeights[i * 4] = w.m_Weight0;
+                input.BoneIndices[i * 4 + 1] = w.m_BoneIndex1; input.BoneWeights[i * 4 + 1] = w.m_Weight1;
+                input.BoneIndices[i * 4 + 2] = w.m_BoneIndex2; input.BoneWeights[i * 4 + 2] = w.m_Weight2;
+                input.BoneIndices[i * 4 + 3] = w.m_BoneIndex3; input.BoneWeights[i * 4 + 3] = w.m_Weight3;
             }
+            GC.KeepAlive(weightArray);
             var poses = mesh.bindposes;
             input.Bindposes = new float[poses.Length * 16];
             for (int b = 0; b < poses.Length; b++)
-                for (int r = 0; r < 4; r++)
-                    for (int c = 0; c < 4; c++)
-                        input.Bindposes[b * 16 + r * 4 + c] = poses[b][r, c];
+            {
+                var m = poses[b];
+                int o = b * 16;     // row by row
+                var into = input.Bindposes;
+                into[o] = m.m00; into[o + 1] = m.m01; into[o + 2] = m.m02; into[o + 3] = m.m03;
+                into[o + 4] = m.m10; into[o + 5] = m.m11; into[o + 6] = m.m12; into[o + 7] = m.m13;
+                into[o + 8] = m.m20; into[o + 9] = m.m21; into[o + 10] = m.m22; into[o + 11] = m.m23;
+                into[o + 12] = m.m30; into[o + 13] = m.m31; into[o + 14] = m.m32; into[o + 15] = m.m33;
+            }
             if (boneNames == null || boneNames.Length != poses.Length)
                 throw new InvalidOperationException($"{boneNames?.Length ?? 0} bone names for {poses.Length} bind poses");
             return input;
         }
 
-        private static V3[] FromUnity(Vector3[] a)
+        private static V3[] FromUnity(Il2CppStructArray<Vector3> array)
         {
+            var a = array.AsSpan();
             var r = new V3[a.Length];
-            for (int i = 0; i < a.Length; i++) r[i] = new V3(a[i].x, a[i].y, a[i].z);
+            for (int i = 0; i < r.Length; i++) r[i] = new V3(a[i].x, a[i].y, a[i].z);
+            GC.KeepAlive(array);
             return r;
         }
 
-        private static Vector3[] ToUnity(V3[] a)
+        /// <summary>An IL2CPP array filled in place: passing a C# array would copy it once more.</summary>
+        private static Il2CppStructArray<Vector3> ToUnity(V3[] a)
         {
-            var r = new Vector3[a.Length];
-            for (int i = 0; i < a.Length; i++) r[i] = new Vector3(a[i].X, a[i].Y, a[i].Z);
+            var r = new Il2CppStructArray<Vector3>(a.Length);
+            var to = r.AsSpan();
+            for (int i = 0; i < a.Length; i++)
+            {
+                to[i].x = a[i].X;
+                to[i].y = a[i].Y;
+                to[i].z = a[i].Z;
+            }
             return r;
         }
     }

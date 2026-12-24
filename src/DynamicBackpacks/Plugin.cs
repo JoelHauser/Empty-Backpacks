@@ -2,9 +2,10 @@ using System;
 using System.Text;
 using BepInEx;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
 using DynamicBackpacks.Game;
-using HarmonyLib;
 using EFT;
+using SPTushonka.Reflection.Il2Cpp;
 using UnityEngine;
 
 namespace DynamicBackpacks
@@ -16,23 +17,31 @@ namespace DynamicBackpacks
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     // Soft: only so BackpackGunSlot loads first when it is installed (see Compat/GunOnPackCompat).
     [BepInDependency(Compat.GunOnPackCompat.Guid, BepInDependency.DependencyFlags.SoftDependency)]
-    public sealed class Plugin : BaseUnityPlugin
+    public sealed class Plugin : BasePlugin
     {
         public const string PluginGuid = "com.mybutthasarash.dynamicbackpacks";
         public const string PluginName = "Dynamic Backpacks";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "2.0.0";
 
-        internal static ManualLogSource Log;
+        /// <summary>The plugin's log (hides BasePlugin.Log, which is per instance).</summary>
+        internal static new ManualLogSource Log;
+        internal static Plugin Instance;
         internal static PackTracker Tracker;
         private static Settings _settings;
 
         private readonly HotReloadTeardown _teardown = new HotReloadTeardown();
         private GUIStyle _style;
+        private PluginGui _gui;
         private PackCamera _packCamera;
+        private bool _guiOn;
 
-        private void Awake()
+        public override void Load()
         {
-            Log = Logger;
+            Log = base.Log;
+            Instance = this;
+            // BasePlugin is not a MonoBehaviour: Unity callbacks run on injected components. OnGUI has
+            // its own, switched on only while something is drawn (each callback is a native crossing).
+            Il2CppInjection.RegisterAll(typeof(Plugin).Assembly, Log);
             _settings = new Settings(Config);
             Tracker = new PackTracker(_settings);
             _teardown.Add(() =>
@@ -48,34 +57,71 @@ namespace DynamicBackpacks
             _settings.Enabled.SettingChanged += onEnabled;
             _teardown.Add(() => _settings.Enabled.SettingChanged -= onEnabled);
 
-            var harmony = new Harmony(PluginGuid);
-            harmony.PatchAll(typeof(Plugin).Assembly);
-            _teardown.Add(harmony.UnpatchSelf);
-            var gunUndo = Compat.GunOnPackCompat.TryEnable(harmony);
+            EnablePatches();
+            var gunUndo = Compat.GunOnPackCompat.TryEnable();
             if (gunUndo != null) _teardown.Add(gunUndo);
 
-            Logger.LogInfo($"{PluginName} {PluginVersion} loaded");
+            _gui = AddComponent<PluginGui>();
+            _gui.enabled = false;
+            AddComponent<PluginRunner>();
+
+            Log.LogInfo($"{PluginName} {PluginVersion} loaded");
         }
 
-        private void LateUpdate()
+        /// <summary>
+        /// Every patch goes through ModulePatch (SPT 5.0 disables mods that patch with Harmony directly,
+        /// analyzer rule SPT0014). One that fails is logged and costs only its own feature.
+        /// </summary>
+        private void EnablePatches()
+        {
+            Enable(new BackpackSkinInitPatch());
+            Enable(new BackpackSkinUnskinPatch());
+            Enable(new PlainSkinUnskinPatch());
+            Enable(new LootInitPatch());
+            Enable(new LootKillPatch());
+            Enable(new GridPlaceItemPatch());
+            Enable(new GridRemoveItemPatch());
+            Enable(new GridRemoveAllPatch());
+            Enable(new GridResizePatch());
+            Enable(new GridClampSizePatch());
+            Enable(new SlotViewCreatePatch());
+            Enable(new SlotViewCreateItemPatch());
+        }
+
+        private void Enable(PackPatch patch)
+        {
+            try
+            {
+                patch.Enable();
+                _teardown.Add(patch.Disable);
+            }
+            catch (Exception e) { Log.LogError($"{patch.GetType().Name} could not be applied: {e.GetBaseException().Message}"); }
+        }
+
+        internal void OnLateUpdate()
         {
             try { DemoKey(); }
-            catch (Exception e) { Logger.LogError($"Fill demo: {e}"); }
+            catch (Exception e) { Log.LogError($"Fill demo: {e}"); }
             try { Tracker?.Tick(); }
-            catch (Exception e) { Logger.LogError(e); }
+            catch (Exception e) { Log.LogError(e); }
             try { _packCamera?.Update(_settings.PackCameraOn.Value, _settings.PackCameraView.Value, _settings.PackCameraShows.Value,
                     _settings.PackCameraQuality.Value, _settings.PackCameraLight.Value, YourPack()); }
             catch (Exception e)
             {
-                Logger.LogError($"Pack camera: {e}");
+                Log.LogError($"Pack camera: {e}");
                 _settings.PackCameraOn.Value = false;
             }
+            bool draws = _settings.Overlay.Value || (_packCamera != null && _packCamera.Showing);
+            if (_gui != null && draws != _guiOn) _gui.enabled = _guiOn = draws;
         }
 
-        private void OnDestroy() => _teardown.Run(Logger);
+        internal void OnRunnerDestroyed() => _teardown.Run(Log);
 
         /// <summary>Read by the reload patch on every LoadItem: a plain static, no settings lookup on the hot path.</summary>
         internal static bool SkipPackReloads => _settings != null && _settings.Enabled.Value && _settings.NoReloadBlink.Value;
+
+        /// <summary>Check before building a verbose message that reads game objects: every read is a native call.</summary>
+        internal static bool IsVerbose => _settings != null && _settings.Verbose.Value;
 
         internal static void Verbose(string message)
         {
@@ -89,17 +135,17 @@ namespace DynamicBackpacks
             if (Tracker.Demo.Active)
             {
                 Tracker.Demo.Stop();
-                Logger.LogInfo("Fill demo off");
+                Log.LogInfo("Fill demo off");
                 return;
             }
             var pack = YourPack()?.Pack;
             if (pack == null)
             {
-                Logger.LogInfo("Fill demo: you are not wearing a pack");
+                Log.LogInfo("Fill demo: you are not wearing a pack");
                 return;
             }
             Tracker.Demo.Start(pack, Time.unscaledTime);
-            Logger.LogInfo($"Fill demo on: {pack.ShortName.Localized()}");
+            Log.LogInfo($"Fill demo on: {pack.ShortName.Localized()}");
         }
 
         /// <summary>Your own worn pack, its highest-detail LOD (most vertices).</summary>
@@ -119,7 +165,7 @@ namespace DynamicBackpacks
 
         // ---- debug readout -----------------------------------------------------------------
 
-        private void OnGUI()
+        internal void DrawGui()
         {
             DrawPackCamera();
             DrawReadout();
@@ -136,7 +182,7 @@ namespace DynamicBackpacks
             var state = pack != null ? Tracker.StateOf(pack.Pack) : null;
             string line = Tracker.Demo.Active ? $"<b>Fill demo</b>  {Tracker.Demo.Fullness:P0} full (press {_settings.DemoKey.Value} to stop)"
                 : state != null ? $"<b>Your pack</b>  {state.Fullness:P0} full ({state.Occupied}/{state.Total} cells)" : "<b>Your pack</b>";
-            GUI.Label(new Rect(rect.x, rect.yMax + 4f, size, 24f), line, _style);
+            GUI.Label(new Rect(UMath.X(rect), UMath.YMax(rect) + 4f, size, 24f), line, _style);
         }
 
         private void DrawReadout()
@@ -159,6 +205,40 @@ namespace DynamicBackpacks
             foreach (var worn in Tracker.Worn) if (worn.Wearer == Wearer.Bot) bots++;
             text.Append(bots).Append(" bot pack models tracked");
             GUI.Label(new Rect(20, 200, 1100, 400), text.ToString(), _style);
+        }
+    }
+
+    /// <summary>Runs the plugin's per-frame work. Nothing may escape into native code.</summary>
+    public class PluginRunner : MonoBehaviour
+    {
+        public PluginRunner(IntPtr pointer) : base(pointer) { }
+
+        private void LateUpdate()
+        {
+            try { Plugin.Instance?.OnLateUpdate(); }
+            catch (Exception e) { Plugin.Log?.LogError(e); }
+        }
+
+        private void OnDestroy()
+        {
+            try { Plugin.Instance?.OnRunnerDestroyed(); }
+            catch (Exception) { /* the game is going away */ }
+        }
+    }
+
+    /// <summary>Draws the debug readout and the pack camera picture; enabled only while one of them is on.</summary>
+    public class PluginGui : MonoBehaviour
+    {
+        public PluginGui(IntPtr pointer) : base(pointer) { }
+
+        private void OnGUI()
+        {
+            try { Plugin.Instance?.DrawGui(); }
+            catch (Exception e)
+            {
+                Plugin.Log?.LogError($"Debug readout: {e}");
+                enabled = false;
+            }
         }
     }
 }

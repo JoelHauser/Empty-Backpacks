@@ -3,7 +3,7 @@
     Builds Dynamic Backpacks, checks its version, packs the release zip, and optionally installs it.
 
 .DESCRIPTION
-    Run this through PowerShell, not Bash: Bash mangles 'H:\SPT4.1.X' into 'H:SPT4.1.X'.
+    Run this through PowerShell, not Bash: Bash mangles 'H:\5PT' into 'H:5PT'.
 
     The zip is unpacked over the SPT root, so it carries the full path BepInEx/plugins/... .
     Entries are written by hand with forward slashes: PowerShell 5.1's Compress-Archive writes
@@ -16,8 +16,8 @@
     Also copy the built plugin into the install's BepInEx\plugins.
 
 .EXAMPLE
-    scripts\pack.ps1 -SPTPath H:\SPT4.1.X
-    scripts\pack.ps1 -SPTPath H:\SPT4.1.X -Install
+    scripts\pack.ps1 -SPTPath H:\5PT
+    scripts\pack.ps1 -SPTPath H:\5PT -Install
 #>
 param(
     [Parameter(Mandatory = $true)][string] $SPTPath,
@@ -32,8 +32,8 @@ $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'src\DynamicBackpacks\DynamicBackpacks.csproj'
 $source = Join-Path $root 'src\DynamicBackpacks\Plugin.cs'
 
-if (-not (Test-Path (Join-Path $SPTPath 'BepInEx\core\BepInEx.dll'))) {
-    throw "SPTPath '$SPTPath' is not an SPT install root: no BepInEx\core\BepInEx.dll."
+if (-not (Test-Path (Join-Path $SPTPath 'BepInEx\core\BepInEx.Core.dll'))) {
+    throw "SPTPath '$SPTPath' is not an SPT install root: no BepInEx\core\BepInEx.Core.dll."
 }
 
 # ---- version agreement -----------------------------------------------------------
@@ -59,7 +59,7 @@ $entries = [ordered]@{
 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$zip = Join-Path $dist "DynamicBackpacks-$version.zip"
+$zip = Join-Path $dist "DynamicBackpacks-$version-SPT5.0.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
 $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)

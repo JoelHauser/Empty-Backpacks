@@ -32,6 +32,7 @@ namespace DynamicBackpacks.Game
         private GameObject _host;
         private Camera _camera;
         private RenderTexture _texture;
+        private Camera.CameraCallback _preCull, _postRender;      // IL2CPP: the exact delegates combined in
         private Renderer[] _shown = new Renderer[0];
         private bool[] _wasOff = new bool[0];
         private ShadowCastingMode[] _wasMode = new ShadowCastingMode[0];
@@ -71,7 +72,7 @@ namespace DynamicBackpacks.Game
             {
                 _shownFor = yours.Body;
                 _refreshShown = Time.unscaledTime + 1f;
-                _shown = yours.Body != null ? yours.Body.GetComponentsInChildren<Renderer>(true) : new[] { (Renderer)renderer };
+                _shown = yours.Body != null ? (Renderer[])yours.Body.GetComponentsInChildren<Renderer>(true) : new Renderer[] { renderer };
                 _draw = Drawn(yours, _shown, shows);
                 Pin(_shown);
             }
@@ -84,17 +85,17 @@ namespace DynamicBackpacks.Game
             _camera.cullingMask = mask;
             if (_light != null) _light.cullingMask = mask;
             _camera.clearFlags = CameraClearFlags.SolidColor;
-            var centre = renderer.bounds.center;
+            var centre = UMath.Center(renderer.bounds);
             Vector3 forward = Flat(_body.forward), right = Flat(_body.right);
             Vector3 from;
             switch (view)
             {
-                case PackView.BehindRight: from = -forward * 1.3f + right * 0.85f; break;
-                case PackView.Side: from = -right * 1.5f - forward * 0.15f; break;
-                case PackView.Behind: from = -forward * 1.6f; break;
-                default: from = -forward * 1.3f - right * 0.85f; break;
+                case PackView.BehindRight: from = UMath.Add(UMath.Mul(UMath.Neg(forward), 1.3f), UMath.Mul(right, 0.85f)); break;
+                case PackView.Side: from = UMath.Sub(UMath.Mul(UMath.Neg(right), 1.5f), UMath.Mul(forward, 0.15f)); break;
+                case PackView.Behind: from = UMath.Mul(UMath.Neg(forward), 1.6f); break;
+                default: from = UMath.Sub(UMath.Mul(UMath.Neg(forward), 1.3f), UMath.Mul(right, 0.85f)); break;
             }
-            _camera.transform.position = centre + from + Vector3.up * 0.25f;
+            _camera.transform.position = UMath.Add(UMath.Add(centre, from), UMath.Mul(UMath.Vector3Up, 0.25f));
             _camera.transform.LookAt(centre);
             _camera.enabled = true;
         }
@@ -106,18 +107,17 @@ namespace DynamicBackpacks.Game
         /// </summary>
         private void Pin(Renderer[] renderers)
         {
-            var ids = new System.Collections.Generic.List<int>();
             foreach (var r in renderers)
             {
                 if (r == null) continue;
                 foreach (var m in r.sharedMaterials)
                 {
                     if (m == null) continue;
-                    ids.Clear();
-                    m.GetTexturePropertyNameIDs(ids);
-                    foreach (int id in ids)
-                        if (m.GetTexture(id) is Texture2D t && t.streamingMipmaps && _pinned.Add(t))
-                            t.requestedMipmapLevel = 0;
+                    foreach (int id in m.GetTexturePropertyNameIDs())
+                    {
+                        var t = m.GetTexture(id)?.TryCast<Texture2D>();
+                        if (t != null && t.streamingMipmaps && _pinned.Add(t)) t.requestedMipmapLevel = 0;
+                    }
                 }
             }
         }
@@ -132,7 +132,7 @@ namespace DynamicBackpacks.Game
         private static Vector3 Flat(Vector3 v)
         {
             v.y = 0f;
-            return v.sqrMagnitude > 1e-6f ? v.normalized : Vector3.forward;
+            return UMath.SqrMagnitude(v) > 1e-6f ? UMath.Normalized(v) : UMath.Vector3Forward;
         }
 
         private static int SizeOf(PackCameraQuality q) => q == PackCameraQuality.Ultra ? 2048 : q == PackCameraQuality.High ? 1024 : 512;
@@ -144,14 +144,13 @@ namespace DynamicBackpacks.Game
         private RenderTexture MakeTexture(PackCameraQuality q)
         {
             int size = SizeOf(q);
-            var t = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32)
-            {
-                name = "DynamicBackpacks pack camera",
-                useMipMap = q != PackCameraQuality.Normal,
-                autoGenerateMips = q != PackCameraQuality.Normal,
-                filterMode = q != PackCameraQuality.Normal ? FilterMode.Trilinear : FilterMode.Bilinear,
-                anisoLevel = 4,
-            };
+            var t = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32);
+            t.name = "DynamicBackpacks pack camera";
+            t.useMipMap = q != PackCameraQuality.Normal;
+            t.autoGenerateMips = q != PackCameraQuality.Normal;
+            t.filterMode = q != PackCameraQuality.Normal ? FilterMode.Trilinear : FilterMode.Bilinear;
+            t.anisoLevel = 4;
+            t.hideFlags |= HideFlags.DontUnloadUnusedAsset;
             t.Create();
             return t;
         }
@@ -193,8 +192,10 @@ namespace DynamicBackpacks.Game
             _camera.backgroundColor = new Color(0.11f, 0.12f, 0.13f);
             _camera.allowHDR = false;
             _camera.allowMSAA = false;
-            Camera.onPreCull += BeforeDraw;
-            Camera.onPostRender += AfterDraw;
+            _preCull = (Camera.CameraCallback)(Action<Camera>)SafeBeforeDraw;
+            _postRender = (Camera.CameraCallback)(Action<Camera>)SafeAfterDraw;
+            Camera.onPreCull = Il2CppSystem.Delegate.Combine(Camera.onPreCull, _preCull)?.Cast<Camera.CameraCallback>();
+            Camera.onPostRender = Il2CppSystem.Delegate.Combine(Camera.onPostRender, _postRender)?.Cast<Camera.CameraCallback>();
         }
 
         /// <summary>
@@ -208,11 +209,14 @@ namespace DynamicBackpacks.Game
         {
             var hands = new System.Collections.Generic.HashSet<Renderer>();
             if (yours.Body != null && yours.Body.BodySkins.TryGetValue(EBodyModelPart.Hands, out var handSkin) && handSkin != null)
-                foreach (var r in handSkin.GetRenderers()) if (r != null) hands.Add(r);
+            {
+                if (handSkin._lods != null)
+                    foreach (var lod in handSkin._lods)
+                        if (lod != null && lod.SkinnedMeshRenderer != null) hands.Add(lod.SkinnedMeshRenderer);
+            }
             var pack = new System.Collections.Generic.HashSet<Renderer>();
-            if (yours.Body != null && yours.Body.SlotViews.TryGetByKey(EquipmentSlot.Backpack, out var view) && view?.Dresses != null)
-                foreach (var dress in view.Dresses)
-                    if (dress != null) foreach (var r in dress.GetRenderers()) if (r != null) pack.Add(r);
+            if (yours.Body != null && yours.Body.SlotViews.TryGetByKey(EquipmentSlot.Backpack, out var view) && view?.Renderers != null)
+                foreach (var r in view.Renderers) if (r != null) pack.Add(r);
             var draw = new bool[all.Length];
             for (int i = 0; i < all.Length; i++)
             {
@@ -221,6 +225,19 @@ namespace DynamicBackpacks.Game
                 draw[i] = shows == PackCameraShows.PackAndBody ? r.gameObject.activeInHierarchy : pack.Contains(r);
             }
             return draw;
+        }
+
+        // Native code calls these two: nothing may escape them on IL2CPP.
+        private void SafeBeforeDraw(Camera cam)
+        {
+            try { BeforeDraw(cam); }
+            catch (Exception e) { Plugin.Log.LogError($"Pack camera, before drawing: {e.Message}"); }
+        }
+
+        private void SafeAfterDraw(Camera cam)
+        {
+            try { AfterDraw(cam); }
+            catch (Exception e) { Plugin.Log.LogError($"Pack camera, after drawing: {e.Message}"); }
         }
 
         // Show this camera what it should draw and hide the rest, then put every flag back exactly
@@ -265,8 +282,9 @@ namespace DynamicBackpacks.Game
         public void Dispose()
         {
             Unpin();
-            Camera.onPreCull -= BeforeDraw;
-            Camera.onPostRender -= AfterDraw;
+            if (_preCull != null) Camera.onPreCull = Il2CppSystem.Delegate.Remove(Camera.onPreCull, _preCull)?.Cast<Camera.CameraCallback>();
+            if (_postRender != null) Camera.onPostRender = Il2CppSystem.Delegate.Remove(Camera.onPostRender, _postRender)?.Cast<Camera.CameraCallback>();
+            _preCull = _postRender = null;
             if (_host != null) Object.Destroy(_host);
             if (_texture != null)
             {

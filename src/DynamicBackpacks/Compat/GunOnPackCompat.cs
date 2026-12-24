@@ -2,9 +2,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using DynamicBackpacks.Core;
+using DynamicBackpacks.Game;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace DynamicBackpacks.Compat
@@ -39,8 +41,9 @@ namespace DynamicBackpacks.Compat
         private readonly Type _wornMount;
         private readonly MethodInfo _describe;
         private readonly FieldInfo _manager, _mounts;
-        private readonly Dictionary<Mesh, Matrix4x4[]> _bindposes = new Dictionary<Mesh, Matrix4x4[]>();
-        private readonly Dictionary<SkinnedMeshRenderer, int> _bagBone = new Dictionary<SkinnedMeshRenderer, int>();
+        // By native address; the values hold their object, so an address stays its own while it is a key.
+        private readonly Dictionary<IntPtr, (Mesh mesh, Matrix4x4[] poses)> _bindposes = new Dictionary<IntPtr, (Mesh, Matrix4x4[])>();
+        private readonly Dictionary<IntPtr, (SkinnedMeshRenderer skin, int bone)> _bagBone = new Dictionary<IntPtr, (SkinnedMeshRenderer, int)>();
         private int _corrected;
         private readonly AccessTools.FieldRef<object, Renderer[]> _renderers;
         private readonly AccessTools.FieldRef<object, bool[]> _offByModel;
@@ -74,9 +77,9 @@ namespace DynamicBackpacks.Compat
             AccessTools.Field(type, name) ?? throw new MissingFieldException(type.FullName, name);
 
         /// <summary>Sets up when BackpackGunSlot is loaded. Returns the undo for the teardown, or null.</summary>
-        internal static Action TryEnable(Harmony harmony)
+        internal static Action TryEnable()
         {
-            if (!Chainloader.PluginInfos.ContainsKey(Guid)) return null;
+            if (!IL2CPPChainloader.Instance.Plugins.ContainsKey(Guid)) return null;
             try
             {
                 var mount = AccessTools.TypeByName("BackpackGunSlot.GunOnPack.Mount");
@@ -87,13 +90,13 @@ namespace DynamicBackpacks.Compat
                     throw new MissingMemberException("BackpackGunSlot.GunOnPack Mount/WornMount/Feature/Follow");
 
                 _instance = new GunOnPackCompat(mount, worn, feature);
-                var postfix = new HarmonyMethod(typeof(GunOnPackCompat), nameof(FollowPostfix));
-                var prefix = new HarmonyMethod(typeof(GunOnPackCompat), nameof(FollowPrefix));
-                harmony.Patch(follow, prefix: prefix, postfix: postfix);
+                var patch = new FollowPatch(follow);
+                patch.Enable();
                 Plugin.Tracker.Reporting += _instance.Report;
                 Plugin.Log.LogInfo("BackpackGunSlot found: guns on packs follow the bag's shape");
                 return () =>
                 {
+                    patch.Disable();
                     if (Plugin.Tracker != null) Plugin.Tracker.Reporting -= _instance.Report;
                     _instance = null;
                 };
@@ -107,11 +110,25 @@ namespace DynamicBackpacks.Compat
             }
         }
 
+        /// <summary>BackpackGunSlot's own (managed) Mount.Follow, found by name at start-up.</summary>
+        private sealed class FollowPatch : PackPatch
+        {
+            private readonly MethodBase _target;
+            internal FollowPatch(MethodBase target) => _target = target;
+            protected override MethodBase GetTargetMethod() => _target;
+
+            [PatchPrefix]
+            private static void Prefix(object __instance, out Vector3 __state) => FollowPrefix(__instance, out __state);
+
+            [PatchPostfix]
+            private static void Postfix(object __instance, Vector3 __state) => FollowPostfix(__instance, __state);
+        }
+
         // Follow returns early (hidden, unseen) without moving the gun; then nothing must be added
         // again on top of last frame's correction. The prefix remembers where the gun was.
         private static void FollowPrefix(object __instance, out Vector3 __state)
         {
-            __state = new Vector3(float.NaN, 0f, 0f);
+            __state = new Vector3 { x = float.NaN };
             var self = _instance;
             if (self == null || !self._wornMount.IsInstanceOfType(__instance)) return;
             var pivot = self._pivot(__instance);
@@ -137,9 +154,10 @@ namespace DynamicBackpacks.Compat
             var pivot = _pivot(mount);
             if (pivot == null || !pivot.activeSelf) return;
             var t = pivot.transform;
-            if (t.position == before) return;   // Follow did not move it this frame
+            if (UMath.Eq(t.position, before)) return;   // Follow did not move it this frame
 
-            if (!(_packRenderer(mount) is SkinnedMeshRenderer skin) || skin == null) return;
+            var skin = _packRenderer(mount)?.TryCast<SkinnedMeshRenderer>();
+            if (skin == null) return;
             var mesh = skin.sharedMesh;
             var meshes = Plugin.Tracker?.Meshes;
             if (meshes == null || !meshes.TryGetShape(mesh, out var shape)) return;
@@ -154,19 +172,19 @@ namespace DynamicBackpacks.Compat
                 _variety[i] = i < indices.Length ? skin.GetBlendShapeWeight(indices[i]) / 100f : 0f;
 
             var top = _restTop(mount);
-            var dTop = toWorld.MultiplyVector(ToUnity(Deformer.DeltaAt(shape, emptiness, _variety, FromUnity(top))));
+            var dTop = UMath.MultiplyVector(toWorld, ToUnity(Deformer.DeltaAt(shape, emptiness, _variety, FromUnity(top))));
             var rotation = t.rotation;
             if (_bottom(mount) != null)
             {
                 // Turn with the line between the two tie points, as Follow aims the gun along it.
                 var bottom = _restBottom(mount);
-                var dBottom = toWorld.MultiplyVector(ToUnity(Deformer.DeltaAt(shape, emptiness, _variety, FromUnity(bottom))));
-                var along = toWorld.MultiplyVector(top - bottom);
-                var moved = along + dTop - dBottom;
-                if (along.sqrMagnitude > 1e-8f && moved.sqrMagnitude > 1e-8f)
+                var dBottom = UMath.MultiplyVector(toWorld, ToUnity(Deformer.DeltaAt(shape, emptiness, _variety, FromUnity(bottom))));
+                var along = UMath.MultiplyVector(toWorld, UMath.Sub(top, bottom));
+                var moved = UMath.Sub(UMath.Add(along, dTop), dBottom);
+                if (UMath.SqrMagnitude(along) > 1e-8f && UMath.SqrMagnitude(moved) > 1e-8f)
                     rotation = Quaternion.FromToRotation(along, moved) * rotation;
             }
-            t.SetPositionAndRotation(t.position + dTop, rotation);
+            t.SetPositionAndRotation(UMath.Add(t.position, dTop), rotation);
             _corrected++;
         }
 
@@ -175,23 +193,23 @@ namespace DynamicBackpacks.Compat
         {
             toWorld = default;
             var bones = skin.bones;
-            if (!_bagBone.TryGetValue(skin, out int bone) || bone >= bones.Length || bones[bone] == null ||
-                !bones[bone].name.EndsWith("HumanBackpack", StringComparison.Ordinal))
+            if (!_bagBone.TryGetValue(skin.Pointer, out var found) || found.bone < 0 || found.bone >= bones.Length || bones[found.bone] == null ||
+                !bones[found.bone].name.EndsWith("HumanBackpack", StringComparison.Ordinal))
             {
-                bone = -1;
+                int bone = -1;
                 for (int i = 0; i < bones.Length; i++)
                     if (bones[i] != null && bones[i].name.EndsWith("HumanBackpack", StringComparison.Ordinal)) { bone = i; break; }
                 if (_bagBone.Count > 256) _bagBone.Clear();
-                _bagBone[skin] = bone;
+                _bagBone[skin.Pointer] = found = (skin, bone);
             }
-            if (bone < 0) return false;
-            if (!_bindposes.TryGetValue(mesh, out var poses))
+            if (found.bone < 0) return false;
+            if (!_bindposes.TryGetValue(mesh.Pointer, out var held))
             {
                 if (_bindposes.Count > 64) _bindposes.Clear();
-                _bindposes[mesh] = poses = mesh.bindposes;
+                _bindposes[mesh.Pointer] = held = (mesh, mesh.bindposes);
             }
-            if (bone >= poses.Length) return false;
-            toWorld = bones[bone].localToWorldMatrix * poses[bone];
+            if (found.bone >= held.poses.Length) return false;
+            toWorld = bones[found.bone].localToWorldMatrix * held.poses[found.bone];
             return true;
         }
 
@@ -223,7 +241,7 @@ namespace DynamicBackpacks.Compat
             if (manager == null || !(_mounts?.GetValue(manager) is IList mounts)) return;
             foreach (var mount in mounts)
             {
-                if (mount == null || !_wornMount.IsInstanceOfType(mount) || !ReferenceEquals(_body(mount), body)) continue;
+                if (mount == null || !_wornMount.IsInstanceOfType(mount) || _body(mount)?.Pointer != body.Pointer) continue;
                 if (!_placed(mount) || !_hidden(mount) || _tooFar(mount) || _pivot(mount) == null) continue;
                 _hidden(mount) = false;
                 _shownForCamera.Add(mount);
@@ -265,6 +283,6 @@ namespace DynamicBackpacks.Compat
         }
 
         private static V3 FromUnity(Vector3 v) => new V3(v.x, v.y, v.z);
-        private static Vector3 ToUnity(V3 v) => new Vector3(v.X, v.Y, v.Z);
+        private static Vector3 ToUnity(V3 v) => new Vector3 { x = v.X, y = v.Y, z = v.Z };
     }
 }

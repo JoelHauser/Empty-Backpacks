@@ -5,7 +5,39 @@ Worn backpacks look as full as they are. Client only, one BepInEx plugin, GUID
 is changed. Read `docs/ARCHITECTURE.md` first: it holds the verified game facts, the chosen
 approach and why.
 
-## State
+## SPT 5.0 port (this branch, `spt-5.0`): LEAVING OFF
+
+**2.0.0** (2026-12-23): ported to SPT 5.0 (EFT 1.3.5, IL2CPP), built against `H:\5PT`. **Never run in
+game.** Not released. 4.1 lives on `main`; fixes made here stay here unless Joel asks.
+
+Checked offline: build, SPTushonka analyzer (0 warnings besides the obsolete KeyboardShortcut), jitcheck
+(0 invalid), every patch target and argument against the interop. `Core/` is unchanged from 4.1's 1.0.0.
+
+What differs from 4.1, and why:
+- **Dirty hook.** `Grid.SetLayout(IntVec2, ...)` is inlined into its callers on 1.3.5, so a patch there
+  misses removals. Patched instead: `PlaceItem`, `RemoveItem`, `RemoveAll`, `Resize`, `ClampSize`.
+- **`LootItem.Init` has two overloads.** The empty one shares its native body with ~10,700 methods:
+  never patch it. The target is picked by its `Item` parameter.
+- **`BackpackSkin.Data` reads as a boxed copy.** Write a whole new value back.
+- **`MeshPins`.** UnloadUnusedAssets does not see references held by a plugin, so swapped-out vanilla
+  meshes and our own copies carry DontUnloadUnusedAsset while they are needed.
+- **Dictionaries are keyed by `.Pointer`,** and each value holds its object so the address can't be reused.
+- **Worker threads touch managed data only.** Even hashing a `Mesh` there would end the process, so the
+  dropped-pack worker returns an array and the main thread maps it to meshes.
+- **`AsyncGPUReadback` is stripped from 1.3.5** (always throws). `GpuMeshCopy` reads synchronously with
+  `GraphicsBuffer.GetData`, one buffer per frame. icallcheck lists its icall as unresolved, which may be a
+  false alarm. If it is real, unreadable modded packs log "stays vanilla".
+- **Settled bot packs** are looked at every 8th frame; everything else every frame.
+- UnityPy 1.25.3 can't parse the 1.3.5 bundles, so `scripts\test-offline.ps1` only works on 4.1 meshes.
+
+First run, look in `BepInEx\LogOutput.log` for:
+- `First pack shaped: ...` (once per session, verbose or not). It also says whether the vanilla mesh was readable.
+- `... could not be applied` (a patch failed), `stays vanilla: ...` (a mesh failed).
+- `BackpackGunSlot found: guns on packs follow the bag's shape` (its 5.0 build, 2.0.2, has every member we use).
+Then check: worn pack empty/full, no blink on item moves, a pack dropped and picked up, armour/rig changed,
+the inventory preview, and a second raid (the pins).
+
+## State (4.1 history)
 
 - **0.1.0** (2026-12-20): first in-game run (FIKA install, Attack 2). Empty vs full clearly
   different, per Joel's screenshots.

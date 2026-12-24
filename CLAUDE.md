@@ -7,9 +7,10 @@ approach and why.
 
 ## SPT 5.0 port (this branch, `spt-5.0`): LEAVING OFF
 
-**2.0.0** (2026-12-23): ported to SPT 5.0 (EFT 1.3.5, IL2CPP), built against `H:\5PT`. Not released. 4.1
-lives on `main`; fixes made here stay here unless Joel asks. The first build crashed the game (below). The
-bundle-reader build is installed in `H:\5PT` and **has not been run in game: shaping is unseen on 5.0**.
+**2.0.0** (2026-12-23): ported to SPT 5.0 (EFT 1.3.5, IL2CPP), built against `H:\5PT`. Released on GitHub as
+v2.0.0, not Latest (4.1's 1.0.0 stays Latest). 4.1 lives on `main`; fixes made here stay here unless Joel asks.
+The first build crashed the game (below). The release build (DLL 1E03E89B) ran in `H:\5PT` 2026-12-23: the log
+shows a pack shaped from its bundle and no errors. The rest of the checklist below is not confirmed by Joel yet.
 
 Checked offline: build, SPTushonka analyzer, jitcheck (0 invalid), icallcheck (0 unresolved), ptrtrap (0),
 the bundle reader against an independent decode (602 of 602 meshes identical), the shape harness on every
